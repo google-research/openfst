@@ -398,7 +398,7 @@ class ProductComposeStateTable
 
   ProductComposeStateTable(
       const ProductComposeStateTable<Arc, StateTuple>& table)
-      : StateTable(ComposeFingerprint<StateTuple>(table.Fingerprint())) {}
+      : StateTable(table) {}
 
   constexpr bool Error() const { return false; }
 

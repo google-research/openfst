@@ -75,9 +75,7 @@ class VectorHashComposeStateTable
 
   explicit VectorHashComposeStateTable(
       const VectorHashComposeStateTable<A, F>& table)
-      : StateTable(ComposeFilterStateSelector<StateId, F>(table.Selector()),
-                   ComposeFingerprint<T>(table.Fingerprint()),
-                   ComposeFingerprint<T>(table.HashFunction())) {}
+      : StateTable(table) {}
 
   bool Error() { return false; }
 };
@@ -157,6 +155,70 @@ TEST_F(StateTableTest, VectorHashStateTableTest) {
   ASSERT_TRUE(Verify(cfst1));
   ASSERT_TRUE(Verify(cfst2));
   ASSERT_TRUE(Equal(cfst1, cfst2));
+}
+
+// Checks that copying a ProductComposeStateTable preserves stored entries and
+// assigns subsequent IDs independently of the source table.
+TEST_F(StateTableTest, ProductStateTableCopyPreservesEntries) {
+  using StateTuple = DefaultComposeStateTuple<Arc::StateId, FilterState>;
+  ProductComposeStateTable<Arc, StateTuple> table(*stfst1_, *stfst2_);
+  const StateTuple t0(0, 0, FilterState(0));
+  const StateTuple t1(1, 0, FilterState(0));
+  const StateTuple t2(0, 1, FilterState(0));
+  const StateId id0 = table.FindState(t0);
+  const StateId id1 = table.FindState(t1);
+  ASSERT_EQ(id0, 0);
+  ASSERT_EQ(id1, 1);
+
+  ProductComposeStateTable<Arc, StateTuple> copy(table);
+  ASSERT_EQ(copy.Size(), 2);
+  EXPECT_EQ(copy.Tuple(id0), t0);
+  EXPECT_EQ(copy.Tuple(id1), t1);
+  EXPECT_EQ(copy.FindState(t0), id0);
+  EXPECT_EQ(copy.FindState(t1), id1);
+  EXPECT_EQ(copy.FindState(t2), 2);
+  EXPECT_EQ(copy.Size(), 3);
+  EXPECT_EQ(table.Size(), 2);
+}
+
+// Checks that safe-copying a partially expanded ComposeFst using
+// ProductComposeStateTable preserves state-table mappings for unexpanded
+// states referenced by cached arcs.
+TEST_F(StateTableTest, ProductStateTableComposeSafeCopy) {
+  using M = Matcher<Fst<Arc>>;
+  using StateTuple = DefaultComposeStateTuple<Arc::StateId, FilterState>;
+  ComposeFst<Arc> expected(*stfst1_, *stfst2_);
+  ComposeFstOptions<Arc, M, SequenceComposeFilter<M>,
+                    ProductComposeStateTable<Arc, StateTuple>>
+      opts;
+  auto cfst = std::make_unique<ComposeFst<Arc>>(*stfst1_, *stfst2_, opts);
+  const StateId start = cfst->Start();
+  ASSERT_NE(start, kNoStateId);
+  ASSERT_GT(cfst->NumArcs(start), 0);
+
+  std::unique_ptr<const ComposeFst<Arc>> copy(cfst->Copy(/*safe=*/true));
+  cfst.reset();
+  EXPECT_TRUE(Verify(*copy));
+  EXPECT_TRUE(Equal(expected, *copy));
+}
+
+// Checks that safe-copying a partially expanded ComposeFst using
+// VectorHashComposeStateTable preserves state-table mappings.
+TEST_F(StateTableTest, VectorHashStateTableComposeSafeCopy) {
+  using M = Matcher<Fst<Arc>>;
+  ComposeFst<Arc> expected(*stfst1_, *stfst2_);
+  ComposeFstOptions<Arc, M, SequenceComposeFilter<M>,
+                    VectorHashComposeStateTable<Arc, FilterState>>
+      opts;
+  auto cfst = std::make_unique<ComposeFst<Arc>>(*stfst1_, *stfst2_, opts);
+  const StateId start = cfst->Start();
+  ASSERT_NE(start, kNoStateId);
+  ASSERT_GT(cfst->NumArcs(start), 0);
+
+  std::unique_ptr<const ComposeFst<Arc>> copy(cfst->Copy(/*safe=*/true));
+  cfst.reset();
+  EXPECT_TRUE(Verify(*copy));
+  EXPECT_TRUE(Equal(expected, *copy));
 }
 
 }  // namespace
