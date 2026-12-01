@@ -19,10 +19,13 @@
 
 #include "openfst/lib/util.h"
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <ios>
 #include <istream>
+#include <limits>
 #include <list>
 #include <map>
 #include <set>
@@ -30,6 +33,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -134,6 +138,196 @@ TEST(WriteReadTest, FlatHashMap) {
   EXPECT_NE(a, b);
   WriteRead(a, &b);
   EXPECT_EQ(a, b);
+}
+
+// Verifies empty and multi-chunk (>1 MiB) strings round-trip through WriteType
+// and ReadType.
+TEST(WriteReadTest, StringEmptyAndMultiChunkRoundTrip) {
+  {
+    std::ostringstream out;
+    WriteType(out, absl::string_view{});
+    const std::string data = out.str();
+    SpanInStream in(data);
+    std::string dst = "stale";
+    EXPECT_TRUE(static_cast<bool>(ReadType(in, &dst)));
+    EXPECT_TRUE(dst.empty());
+  }
+  {
+    // Exceeds the chunk size in ReadType(istream&, string*).
+    std::string large(internal::kMaxReadChunkBytes + 12345, '\0');
+    for (size_t i = 0; i < large.size(); ++i) {
+      large[i] = static_cast<char>(i * 31 + 7);
+    }
+    std::ostringstream out;
+    WriteType(out, large);
+    const std::string data = out.str();
+    SpanInStream in(data);
+    std::string dst;
+    EXPECT_TRUE(static_cast<bool>(ReadType(in, &dst)));
+    EXPECT_EQ(dst, large);
+  }
+}
+
+// Verifies negative, huge, and mid-chunk truncated string lengths fail without
+// allocating the full header length or leaving partial data in the output.
+TEST(WriteReadTest, NegativeAndTruncatedHugeStringLengthsFail) {
+  for (const int32_t bad_len :
+       {int32_t{-1}, std::numeric_limits<int32_t>::min(),
+        std::numeric_limits<int32_t>::max()}) {
+    std::ostringstream out;
+    WriteType(out, bad_len);
+    const std::string data = out.str();
+    SpanInStream in(data);
+    std::string s = "stale";
+    EXPECT_FALSE(static_cast<bool>(ReadType(in, &s)));
+    EXPECT_EQ(in.eof(),
+              bad_len > 0 && static_cast<size_t>(bad_len) <= s.max_size());
+    EXPECT_TRUE(s.empty());
+    EXPECT_LE(s.capacity(), 2 * internal::kMaxReadChunkBytes);
+  }
+
+  // First chunk succeeds; second chunk hits EOF.
+  std::ostringstream out;
+  WriteType(out, static_cast<int32_t>(internal::kMaxReadChunkBytes + 100));
+  const std::string partial(internal::kMaxReadChunkBytes + 10, 'x');
+  out.write(partial.data(), partial.size());
+  const std::string data = out.str();
+  SpanInStream in(data);
+  std::string s = "stale";
+  EXPECT_FALSE(static_cast<bool>(ReadType(in, &s)));
+  EXPECT_TRUE(in.eof());
+  EXPECT_TRUE(s.empty());
+}
+
+// Verifies empty containers (n == 0) round-trip cleanly through both scalar
+// vector and generic container ReadType paths.
+TEST(WriteReadTest, EmptyContainersRoundTrip) {
+  {
+    std::ostringstream out;
+    WriteType(out, std::vector<int32_t>{});
+    const std::string data = out.str();
+    SpanInStream in(data);
+    std::vector<int32_t> dst = {1, 2, 3};
+    EXPECT_TRUE(static_cast<bool>(ReadType(in, &dst)));
+    EXPECT_TRUE(dst.empty());
+  }
+  {
+    std::ostringstream out;
+    WriteType(out, std::list<int32_t>{});
+    const std::string data = out.str();
+    SpanInStream in(data);
+    std::list<int32_t> dst = {1, 2, 3};
+    EXPECT_TRUE(static_cast<bool>(ReadType(in, &dst)));
+    EXPECT_TRUE(dst.empty());
+  }
+}
+
+// Verifies scalar vectors larger than the chunk size round-trip cleanly.
+TEST(WriteReadTest, LargeScalarVectorMultiChunk) {
+  // Exceeds the chunk size in ReadVectorType.
+  std::vector<int32_t> a(internal::kMaxReadChunkBytes / sizeof(int32_t) + 1000);
+  std::vector<int32_t> b;
+  for (int32_t i = 0; i < static_cast<int32_t>(a.size()); ++i) {
+    a[i] = i * 3 + 1;
+  }
+  WriteRead(a, &b);
+  EXPECT_EQ(a, b);
+}
+
+template <class C>
+void ExpectCorruptCountFails(int64_t bad_count, bool expect_eof) {
+  std::ostringstream out;
+  WriteType(out, bad_count);
+  const std::string data = out.str();
+  SpanInStream in(data);
+  C c;
+  EXPECT_FALSE(static_cast<bool>(ReadType(in, &c)));
+  EXPECT_EQ(in.eof(), expect_eof);
+  EXPECT_TRUE(c.empty());
+}
+
+template <class C>
+void ExpectCorruptCountsFail() {
+  ExpectCorruptCountFails<C>(int64_t{-1}, /*expect_eof=*/false);
+  ExpectCorruptCountFails<C>(std::numeric_limits<int64_t>::max(),
+                             /*expect_eof=*/false);
+  const int64_t huge_in_range = static_cast<int64_t>(
+      std::min<uint64_t>(C().max_size(), uint64_t{1} << 50));
+  ExpectCorruptCountFails<C>(huge_in_range, /*expect_eof=*/true);
+}
+
+// Verifies negative, overflowing, and huge truncated container counts fail
+// cleanly across all supported container ReadType overloads.
+TEST(WriteReadTest, NegativeAndTruncatedHugeContainerCountsFail) {
+  ExpectCorruptCountsFail<std::vector<int32_t>>();
+  ExpectCorruptCountsFail<std::vector<std::string>>();
+  ExpectCorruptCountsFail<std::list<int32_t>>();
+  ExpectCorruptCountsFail<std::set<int32_t>>();
+  ExpectCorruptCountsFail<std::map<int32_t, int32_t>>();
+  ExpectCorruptCountsFail<std::unordered_set<int32_t>>();
+  ExpectCorruptCountsFail<std::unordered_map<int32_t, int32_t>>();
+  ExpectCorruptCountsFail<absl::flat_hash_map<int32_t, int32_t>>();
+}
+
+// Verifies short reads stop early and leave the output container empty across
+// both scalar vector and generic container ReadType paths.
+TEST(WriteReadTest, TruncatedContainerStopsOnFirstFailedElement) {
+  std::ostringstream out;
+  WriteType(out, int64_t{1000});
+  WriteType(out, int32_t{42});
+  const std::string data = out.str();
+
+  {
+    SpanInStream in(data);
+    std::vector<int32_t> c;
+    EXPECT_FALSE(static_cast<bool>(ReadType(in, &c)));
+    EXPECT_TRUE(in.eof());
+    EXPECT_TRUE(c.empty());
+  }
+  {
+    SpanInStream in(data);
+    std::list<int32_t> c;
+    EXPECT_FALSE(static_cast<bool>(ReadType(in, &c)));
+    EXPECT_TRUE(in.eof());
+    EXPECT_TRUE(c.empty());
+  }
+  {
+    SpanInStream in(data);
+    absl::flat_hash_map<int32_t, int32_t> c;
+    EXPECT_FALSE(static_cast<bool>(ReadType(in, &c)));
+    EXPECT_TRUE(in.eof());
+    EXPECT_TRUE(c.empty());
+  }
+}
+
+// Verifies that ReadType on std::pair (both mutable and const-first, as used by
+// associative containers) does not read `second` after reading `first` fails.
+TEST(WriteReadTest, PairReadShortCircuitsOnFirstFailure) {
+  struct UnreachableRead {
+    std::istream& Read(std::istream& strm) {
+      ADD_FAILURE() << "Read() should not be called after stream failure";
+      return strm;
+    }
+  };
+
+  {
+    std::ostringstream out;
+    WriteType(out, int32_t{-1});  // Corrupt negative string length for `first`.
+    const std::string data = out.str();
+    SpanInStream in(data);
+    std::pair<std::string, UnreachableRead> p;
+    EXPECT_FALSE(static_cast<bool>(ReadType(in, &p)));
+  }
+  {
+    std::ostringstream out;
+    WriteType(out, int64_t{1});   // One map entry.
+    WriteType(out, int32_t{-1});  // Corrupt negative string length for key.
+    const std::string data = out.str();
+    SpanInStream in(data);
+    std::map<std::string, UnreachableRead> m;
+    EXPECT_FALSE(static_cast<bool>(ReadType(in, &m)));
+    EXPECT_TRUE(m.empty());
+  }
 }
 
 TEST(CompactSetTest, DefaultConstructor) {

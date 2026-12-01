@@ -80,6 +80,10 @@ namespace internal {
 template <class T>
 inline constexpr bool IsScalarIOTypeV =
     std::is_arithmetic_v<T> || std::is_enum_v<T>;
+
+// Upper bound on bytes allocated per chunk (or reserved up front) when reading
+// length-prefixed strings and containers from a stream.
+inline constexpr size_t kMaxReadChunkBytes = 1 << 20;
 }  // namespace internal
 
 // Reads types from an input stream.
@@ -105,15 +109,40 @@ inline std::istream& ReadType(std::istream& strm, size_t n, T* t) {
   return strm.read(reinterpret_cast<char*>(t), sizeof(T) * n);
 }
 
+namespace internal {
+// Reads a length-prefixed contiguous scalar container (`std::string` or
+// `std::vector<T>`) in chunks bounded by `kMaxReadChunkBytes`.
+template <typename SizeT, class C>
+inline std::istream& ReadContiguousType(std::istream& strm, C* c) {
+  static_assert(std::is_signed_v<SizeT> && std::is_integral_v<SizeT>,
+                "SizeT must be a signed integral type.");
+  c->clear();
+  SizeT n = 0;
+  ReadType(strm, &n);
+  if (!strm || n == 0) return strm;
+  if (n < 0 || static_cast<uint64_t>(n) > c->max_size()) {
+    strm.setstate(std::ios::failbit);
+    return strm;
+  }
+  const size_t count = static_cast<size_t>(n);
+  constexpr size_t kMaxChunk =
+      std::max<size_t>(1, kMaxReadChunkBytes / sizeof(typename C::value_type));
+  for (size_t offset = 0; offset < count;) {
+    const size_t chunk = std::min(count - offset, kMaxChunk);
+    c->resize(offset + chunk);
+    if (!ReadType(strm, chunk, c->data() + offset)) {
+      c->clear();
+      break;
+    }
+    offset += chunk;
+  }
+  return strm;
+}
+}  // namespace internal
+
 // String case.
 inline std::istream& ReadType(std::istream& strm, std::string* s) {
-  s->clear();
-  int32_t ns = 0;
-  ReadType(strm, &ns);
-  if (!strm || ns <= 0) return strm;
-  s->resize(ns);
-  ReadType(strm, ns, s->data());
-  return strm;
+  return internal::ReadContiguousType<int32_t>(strm, s);
 }
 
 // Declares types that can be read from an input stream.
@@ -133,14 +162,14 @@ std::istream& ReadType(std::istream& strm, std::unordered_set<T...>* c);
 // Pair case.
 template <typename S, typename T>
 inline std::istream& ReadType(std::istream& strm, std::pair<S, T>* p) {
-  ReadType(strm, &p->first);
+  if (!ReadType(strm, &p->first)) return strm;
   ReadType(strm, &p->second);
   return strm;
 }
 
 template <typename S, typename T>
 inline std::istream& ReadType(std::istream& strm, std::pair<const S, T>* p) {
-  ReadType(strm, const_cast<S*>(&p->first));
+  if (!ReadType(strm, const_cast<S*>(&p->first))) return strm;
   ReadType(strm, &p->second);
   return strm;
 }
@@ -151,13 +180,23 @@ std::istream& ReadContainerType(std::istream& strm, C* c, ReserveFn reserve) {
   c->clear();
   int64_t n = 0;
   ReadType(strm, &n);
-  if (!strm || n <= 0) return strm;
-  reserve(c, n);
+  if (!strm || n == 0) return strm;
+  using ValueType = typename C::value_type;
+  if (n < 0 || static_cast<uint64_t>(n) > c->max_size()) {
+    strm.setstate(std::ios::failbit);
+    return strm;
+  }
+  constexpr int64_t kMaxReserve = std::max<int64_t>(
+      1, static_cast<int64_t>(kMaxReadChunkBytes / sizeof(ValueType)));
+  reserve(c, std::min(n, kMaxReserve));
   auto insert = std::inserter(*c, c->begin());
   for (int64_t i = 0; i < n; ++i) {
-    typename C::value_type value;
-    ReadType(strm, &value);
-    *insert = value;
+    ValueType value;
+    if (!ReadType(strm, &value)) {
+      c->clear();
+      break;
+    }
+    *insert = std::move(value);
   }
   return strm;
 }
@@ -174,13 +213,7 @@ inline std::istream& ReadVectorType(std::istream& strm, std::vector<T, A>* c) {
 template <typename T, class A,
           typename std::enable_if_t<internal::IsScalarIOTypeV<T>, T>* = nullptr>
 inline std::istream& ReadVectorType(std::istream& strm, std::vector<T, A>* c) {
-  c->clear();
-  int64_t n = 0;
-  ReadType(strm, &n);
-  if (!strm || n <= 0) return strm;
-  c->resize(n);
-  ReadType(strm, n, c->data());
-  return strm;
+  return ReadContiguousType<int64_t>(strm, c);
 }
 }  // namespace internal
 
