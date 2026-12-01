@@ -150,7 +150,8 @@ class AddOnImpl : public FstImpl<typename FST::Arc> {
             std::shared_ptr<T> t = nullptr)
       : fst_(fst, true), t_(std::move(t)) {
     SetType(type);
-    SetProperties(fst_.Properties(kFstProperties, false));
+    // An add-on FST is expanded and not mutable.
+    SetProperties(fst_.Properties(kCopyProperties, false) | kExpanded);
     SetInputSymbols(fst_.InputSymbols());
     SetOutputSymbols(fst_.OutputSymbols());
   }
@@ -161,7 +162,8 @@ class AddOnImpl : public FstImpl<typename FST::Arc> {
             std::shared_ptr<T> t = nullptr)
       : fst_(fst), t_(std::move(t)) {
     SetType(type);
-    SetProperties(fst_.Properties(kFstProperties, false));
+    // An add-on FST is expanded and not mutable.
+    SetProperties(fst_.Properties(kCopyProperties, false) | kExpanded);
     SetInputSymbols(fst_.InputSymbols());
     SetOutputSymbols(fst_.OutputSymbols());
   }
@@ -170,7 +172,8 @@ class AddOnImpl : public FstImpl<typename FST::Arc> {
   // implementation is expected to not share mutable data between objects.
   AddOnImpl(const AddOnImpl& impl) : fst_(impl.fst_, true), t_(impl.t_) {
     SetType(impl.Type());
-    SetProperties(fst_.Properties(kCopyProperties, false));
+    // An add-on FST is expanded and not mutable.
+    SetProperties(fst_.Properties(kCopyProperties, false) | kExpanded);
     SetInputSymbols(fst_.InputSymbols());
     SetOutputSymbols(fst_.OutputSymbols());
   }

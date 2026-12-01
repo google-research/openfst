@@ -20,6 +20,7 @@
 #include "openfst/lib/add-on.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <ios>
 #include <istream>
 #include <memory>
@@ -31,9 +32,13 @@
 
 #include "gtest/gtest.h"
 #include "openfst/lib/arc.h"
+#include "openfst/lib/expanded-fst.h"
 #include "openfst/lib/fst.h"
 #include "openfst/lib/matcher-fst.h"
 #include "openfst/lib/matcher.h"
+#include "openfst/lib/mutable-fst.h"
+#include "openfst/lib/properties.h"
+#include "openfst/lib/register.h"
 #include "openfst/lib/util.h"
 #include "openfst/lib/vector-fst.h"
 
@@ -93,10 +98,14 @@ class IntAddOnMatcher : public SortedMatcher<StdVectorFst> {
   IntAddOnMatcher(const FST* fst, MatchType match_type,
                   std::shared_ptr<MatcherData> data = nullptr)
       : SortedMatcher<StdVectorFst>(fst, match_type) {}
+
+  std::shared_ptr<MatcherData> GetSharedData() const { return nullptr; }
 };
 
 using TestMatcherFst =
     MatcherFst<StdVectorFst, IntAddOnMatcher, kTestMatcherFstName>;
+
+FstRegisterer<TestMatcherFst> test_matcher_fst_registerer;
 
 TEST(AddOnTest, NullAddOn) {
   NullAddOn addon;
@@ -196,6 +205,88 @@ TEST(AddOnTest, AddOnImpl) {
     std::ostream limited(&buf);
     EXPECT_FALSE(impl.Write(limited, w_opts)) << "len=" << len;
   }
+}
+
+// Checks that AddOnImpl strips kMutable and preserves kExpanded and trinary
+// properties across all three public constructors (from FST, from Fst<Arc>,
+// and copy construction).
+TEST(AddOnTest, AddOnImplProperties) {
+  using Impl = internal::AddOnImpl<VectorFst<StdArc>, IntAddOn>;
+  VectorFst<StdArc> vfst;
+  vfst.AddState();
+  vfst.AddState();
+  vfst.SetStart(0);
+  vfst.AddArc(0, StdArc(1, 2, StdArc::Weight(0.5f), 1));
+  vfst.SetFinal(1, StdArc::Weight::One());
+
+  ASSERT_NE(vfst.Properties(kMutable, false), 0u);
+  ASSERT_NE(vfst.Properties(kExpanded, false), 0u);
+  ASSERT_NE(vfst.Properties(kTrinaryProperties, false), 0u);
+  const uint64_t expected_props =
+      vfst.Properties(kFstProperties, false) & ~kMutable;
+
+  const Fst<StdArc>& fst = vfst;
+  const Impl from_concrete(vfst, "addon_test");
+  const Impl from_base(fst, "addon_test");
+  const Impl copied(from_concrete);
+
+  EXPECT_EQ(from_concrete.Properties(kFstProperties), expected_props);
+  EXPECT_EQ(from_base.Properties(kFstProperties), expected_props);
+  EXPECT_EQ(copied.Properties(kFstProperties), expected_props);
+}
+
+// Checks that MatcherFst over a mutable FST (and its safe copy) preserves
+// kExpanded and trinary properties without reporting kMutable, and that
+// serialized forms are accepted by ExpandedFst::Read and rejected by
+// MutableFst::Read.
+TEST(AddOnTest, MatcherFstOverMutableFstPropertiesAndRead) {
+  VectorFst<StdArc> vfst;
+  vfst.AddState();
+  vfst.AddState();
+  vfst.SetStart(0);
+  vfst.AddArc(0, StdArc(1, 2, StdArc::Weight(0.5f), 1));
+  vfst.SetFinal(1, StdArc::Weight::One());
+
+  ASSERT_NE(vfst.Properties(kMutable, false), 0u);
+  const uint64_t expected_props =
+      vfst.Properties(kFstProperties, false) & ~kMutable;
+
+  const TestMatcherFst mfst(vfst);
+  const TestMatcherFst mfst_from_base(static_cast<const Fst<StdArc>&>(vfst));
+  std::unique_ptr<TestMatcherFst> safe_copy(mfst.Copy(/*safe=*/true));
+  ASSERT_NE(safe_copy, nullptr);
+
+  EXPECT_EQ(mfst.Properties(kFstProperties, false), expected_props);
+  EXPECT_EQ(mfst_from_base.Properties(kFstProperties, false), expected_props);
+  EXPECT_EQ(safe_copy->Properties(kFstProperties, false), expected_props);
+
+  EXPECT_EQ(mfst.Properties(kMutable, false), 0u);
+  EXPECT_EQ(mfst.Properties(kMutable, true), 0u);
+  EXPECT_EQ(safe_copy->Properties(kMutable, false), 0u);
+  EXPECT_EQ(safe_copy->Properties(kMutable, true), 0u);
+  EXPECT_EQ(safe_copy->Properties(kExpanded, false), kExpanded);
+
+  auto verify_serialized_read = [&](const TestMatcherFst& candidate) {
+    std::ostringstream out;
+    ASSERT_TRUE(candidate.Write(out, FstWriteOptions("test")));
+    const std::string serialized = out.str();
+
+    std::istringstream exp_in(serialized);
+    std::unique_ptr<ExpandedFst<StdArc>> efst(
+        ExpandedFst<StdArc>::Read(exp_in, FstReadOptions("test")));
+    ASSERT_NE(efst, nullptr);
+    EXPECT_EQ(efst->Properties(kFstProperties, false), expected_props);
+    EXPECT_EQ(efst->Properties(kMutable, false), 0u);
+    EXPECT_EQ(efst->Properties(kExpanded, false), kExpanded);
+
+    std::istringstream mut_in(serialized);
+    std::unique_ptr<MutableFst<StdArc>> mut_fst(
+        MutableFst<StdArc>::Read(mut_in, FstReadOptions("test")));
+    EXPECT_EQ(mut_fst, nullptr);
+  };
+
+  verify_serialized_read(mfst);
+  verify_serialized_read(*safe_copy);
 }
 
 TEST(AddOnTest, MatcherFstNullAddOnData) {
