@@ -23,7 +23,6 @@
 #include <string>
 #include <utility>
 
-#include "absl/memory/memory.h"
 #include "openfst/lib/fst.h"
 #include "openfst/lib/register.h"
 #include "openfst/lib/symbol-table.h"
@@ -69,7 +68,6 @@ void CompileInternal(FstCompileArgs* args) {
       args->args.istrm, args->args.source, args->args.isyms, args->args.osyms,
       args->args.ssyms, args->args.accep, args->args.ikeep, args->args.okeep,
       args->args.nkeep);
-  std::unique_ptr<Fst<Arc>> fst;
   if (args->args.fst_type != "vector") {
     std::unique_ptr<Fst<Arc>> tmp_fst(
         Convert<Arc>(fstcompiler.Fst(), args->args.fst_type));
@@ -77,11 +75,10 @@ void CompileInternal(FstCompileArgs* args) {
       FSTERROR() << "Failed to convert FST to desired type: "
                  << args->args.fst_type;
     }
-    fst = std::move(tmp_fst);
+    args->retval = internal::WrapFstClass(std::move(tmp_fst));
   } else {
-    fst = absl::WrapUnique(fstcompiler.Fst().Copy());
+    args->retval = std::make_unique<VectorFstClass>(fstcompiler.Fst());
   }
-  args->retval = fst ? std::make_unique<FstClass>(std::move(fst)) : nullptr;
 }
 
 bool Compile(std::istream& istrm, const std::string& source,

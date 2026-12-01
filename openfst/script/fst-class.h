@@ -588,6 +588,23 @@ class MutableFstClass : public FstClass {
       : FstClass(std::move(impl)) {}
 };
 
+namespace internal {
+
+// Wraps `fst` in a MutableFstClass if it reports kMutable, and in an FstClass
+// otherwise. Returns null for a null `fst`. An FST that reports kMutable must
+// derive from MutableFst<Arc>.
+template <class Arc>
+std::unique_ptr<FstClass> WrapFstClass(std::unique_ptr<Fst<Arc>> fst) {
+  if (!fst) return nullptr;
+  if (fst->Properties(kMutable, false)) {
+    return std::make_unique<MutableFstClass>(std::unique_ptr<MutableFst<Arc>>(
+        absl::down_cast<MutableFst<Arc>*>(fst.release())));
+  }
+  return std::make_unique<FstClass>(std::move(fst));
+}
+
+}  // namespace internal
+
 template <class Arc>
 inline std::unique_ptr<FstClass> FstClass::Read(std::istream& stream,
                                                 const FstReadOptions& opts) {
@@ -596,13 +613,7 @@ inline std::unique_ptr<FstClass> FstClass::Read(std::istream& stream,
     return nullptr;
   }
   std::unique_ptr<Fst<Arc>> u(Fst<Arc>::Read(stream, opts));
-  if (!u) return nullptr;
-  if (u->Properties(kMutable, false)) {
-    return std::make_unique<MutableFstClass>(std::unique_ptr<MutableFst<Arc>>(
-        absl::down_cast<MutableFst<Arc>*>(u.release())));
-  } else {
-    return std::make_unique<FstClass>(std::move(u));
-  }
+  return internal::WrapFstClass(std::move(u));
 }
 
 class VectorFstClass : public MutableFstClass {

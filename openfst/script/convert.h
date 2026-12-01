@@ -40,8 +40,7 @@ void Convert(FstConvertArgs* args) {
   const Fst<Arc>& fst = *std::get<0>(args->args).GetFst<Arc>();
   const std::string& new_type = std::get<1>(args->args);
   std::unique_ptr<Fst<Arc>> result(Convert(fst, new_type));
-  args->retval =
-      result ? std::make_unique<FstClass>(std::move(result)) : nullptr;
+  args->retval = internal::WrapFstClass(std::move(result));
 }
 
 std::unique_ptr<FstClass> Convert(const FstClass& fst,

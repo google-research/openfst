@@ -53,6 +53,7 @@
 #include "openfst/script/arg-packs.h"
 #include "openfst/script/compile-impl.h"
 #include "openfst/script/compile.h"
+#include "openfst/script/convert.h"
 #include "openfst/script/decode.h"
 #include "openfst/script/encode.h"
 #include "openfst/script/encodemapper-class.h"
@@ -752,6 +753,53 @@ TEST(TextIoTest, ReadPotentialsOutOfOrderRepeatedAndInvalidStateIds) {
     }
     EXPECT_FALSE(script::ReadPotentials("tropical", path, &potentials))
         << "bad_line = " << bad_line;
+  }
+}
+
+// Checks that script::CompileInternal and Convert wrap mutable FSTs in
+// MutableFstClass and immutable FSTs in base FstClass.
+TEST(ScriptReturnTypeTest, MutableFstsWrappedInMutableFstClass) {
+  constexpr char kTextFst[] = "0 1 1 1 0.5\n1 0.25\n";
+  for (const char* fst_type : {"vector", "edit"}) {
+    std::istringstream istrm(kTextFst);
+    std::unique_ptr<FstClass> compiled = script::CompileInternal(
+        istrm, "test", fst_type, "standard", nullptr, nullptr, nullptr,
+        /*accep=*/false, /*ikeep=*/false, /*okeep=*/false, /*nkeep=*/false);
+    ASSERT_NE(compiled, nullptr) << fst_type;
+    EXPECT_NE(dynamic_cast<MutableFstClass*>(compiled.get()), nullptr)
+        << fst_type;
+  }
+  {
+    std::istringstream istrm(kTextFst);
+    std::unique_ptr<FstClass> compiled = script::CompileInternal(
+        istrm, "test", "const", "standard", nullptr, nullptr, nullptr,
+        /*accep=*/false, /*ikeep=*/false, /*okeep=*/false, /*nkeep=*/false);
+    ASSERT_NE(compiled, nullptr);
+    EXPECT_EQ(dynamic_cast<MutableFstClass*>(compiled.get()), nullptr);
+
+    std::unique_ptr<FstClass> to_vector = script::Convert(*compiled, "vector");
+    ASSERT_NE(to_vector, nullptr);
+    EXPECT_NE(dynamic_cast<MutableFstClass*>(to_vector.get()), nullptr);
+
+    std::unique_ptr<FstClass> to_const = script::Convert(*to_vector, "const");
+    ASSERT_NE(to_const, nullptr);
+    EXPECT_EQ(dynamic_cast<MutableFstClass*>(to_const.get()), nullptr);
+  }
+}
+
+// Checks that script::Map wraps its output in MutableFstClass.
+TEST(ScriptReturnTypeTest, MapWrapsOutputInMutableFstClass) {
+  const VectorFst<StdArc> vfst;
+  const FstClass ifst(vfst);
+  const WeightClass weight = WeightClass::Zero(ifst.WeightType());
+  // One map type per code path: ArcMap, StateMap, and ArcMap to another arc.
+  for (const script::MapType map_type :
+       {script::MapType::IDENTITY, script::MapType::ARC_SUM,
+        script::MapType::TO_LOG}) {
+    std::unique_ptr<FstClass> mapped =
+        script::Map(ifst, map_type, kDelta, 1.0, weight);
+    ASSERT_NE(mapped, nullptr);
+    EXPECT_NE(dynamic_cast<MutableFstClass*>(mapped.get()), nullptr);
   }
 }
 
