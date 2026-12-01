@@ -32,7 +32,10 @@ absl_nullable std::unique_ptr<FstClass> Map(const FstClass& ifst,
                                             MapType map_type, float delta,
                                             double power,
                                             const WeightClass& weight) {
-  if (!ifst.WeightTypesMatch(weight, "Map")) return nullptr;
+  if ((map_type == MapType::PLUS || map_type == MapType::TIMES) &&
+      !ifst.WeightTypesMatch(weight, "Map")) {
+    return nullptr;
+  }
   FstMapInnerArgs iargs{ifst, map_type, delta, power, weight};
   FstMapArgs args(iargs);
   Apply<Operation<FstMapArgs>>("Map", ifst.ArcType(), &args);

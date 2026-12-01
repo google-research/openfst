@@ -58,6 +58,7 @@
 #include "openfst/script/encodemapper-class.h"
 #include "openfst/script/equal.h"
 #include "openfst/script/fst-class.h"
+#include "openfst/script/map.h"
 #include "openfst/script/stateiterator-class.h"
 #include "openfst/script/text-io.h"
 #include "openfst/script/verify.h"
@@ -604,6 +605,21 @@ TEST_F(ClassTest, ArcClassWeightTypeMismatch) {
   EXPECT_EQ(encoded.olabel, kNoLabel);
   EXPECT_EQ(encoded.weight.ToString(), "BadNumber");
   EXPECT_EQ(encoded.nextstate, s);
+}
+
+// `script::Map` requires a weight of the FST's weight type only for the map
+// types that use the weight.
+TEST_F(ClassTest, MapChecksWeightTypeOnlyWhenWeightIsUsed) {
+  absl::SetFlag(&FLAGS_fst_error_fatal, false);
+  const StdVectorFst vfst;
+  const FstClass ifst(vfst);
+  EXPECT_NE(
+      script::Map(ifst, script::MapType::IDENTITY, kDelta, 1.0, WeightClass()),
+      nullptr);
+  for (const script::MapType map_type :
+       {script::MapType::PLUS, script::MapType::TIMES}) {
+    EXPECT_EQ(script::Map(ifst, map_type, kDelta, 1.0, WeightClass()), nullptr);
+  }
 }
 
 TEST_F(ClassTest, WithReturnValueDefaultInitializesScalarRetval) {
