@@ -19,6 +19,7 @@
 
 #include "openfst/lib/matcher.h"
 
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <utility>
@@ -28,13 +29,18 @@
 #include "gtest/gtest.h"
 #include "absl/flags/flag.h"
 #include "absl/flags/reflection.h"
+#include "openfst/lib/add-on.h"
 #include "openfst/lib/arc.h"
 #include "openfst/lib/arcsort.h"
 #include "openfst/lib/cache.h"
 #include "openfst/lib/compose-filter.h"
 #include "openfst/lib/compose.h"
+#include "openfst/lib/const-fst.h"
 #include "openfst/lib/equal.h"
 #include "openfst/lib/fst.h"
+#include "openfst/lib/lookahead-filter.h"
+#include "openfst/lib/lookahead-matcher.h"
+#include "openfst/lib/matcher-fst.h"
 #include "openfst/lib/properties.h"
 #include "openfst/lib/relabel.h"
 #include "openfst/lib/util.h"
@@ -53,6 +59,17 @@ using TestRhoMatcher = RhoMatcher<Matcher<Fst<Arc>>>;
 using TestSigmaMatcher = SigmaMatcher<Matcher<Fst<Arc>>>;
 using TestPhiMatcher = PhiMatcher<Matcher<Fst<Arc>>>;
 using TestMultiEpsMatcher = MultiEpsMatcher<Matcher<Fst<Arc>>>;
+
+inline constexpr char kCustomDataMatcherFstName[] = "custom_data_matcher_fst";
+
+struct CustomMatcherData : AddOnPair<NullAddOn, NullAddOn> {
+  using AddOnPair::AddOnPair;
+};
+
+struct CustomMatcherFstInit {
+  template <class Impl>
+  explicit CustomMatcherFstInit(std::shared_ptr<Impl>*) {}
+};
 
 using TestMultiEpsFilter =
     MultiEpsFilter<SequenceComposeFilter<TestMultiEpsMatcher>>;
@@ -594,6 +611,135 @@ TEST_F(MatcherTest, ExplicitMatcher) {
   for (auto s = 0; s < mfst8_->NumStates(); ++s) {
     ASSERT_EQ(explicit_matcher.Final(s), mfst8_->Final(s));
   }
+}
+
+// Verifies Matcher<MatcherFst> ownership on temporaries, non-owning pointer
+// construction, safe/unsafe copies, Flags() masking, and GetFst/Final/Priority.
+TEST_F(MatcherTest, MatcherFstMatcher) {
+  IterativeTest<Matcher<StdArcLookAheadFst>>(StdArcLookAheadFst(*lm_fst_),
+                                             /*count=*/1);
+
+  // Construction from a reference copies the MatcherFst (sharing its impl),
+  // pointer construction aliases the caller's, and both safe and unsafe copies
+  // own a MatcherFst that outlives the source.
+  std::unique_ptr<Matcher<StdArcLookAheadFst>> copied_safe;
+  std::unique_ptr<Matcher<StdArcLookAheadFst>> copied_unsafe;
+  {
+    StdArcLookAheadFst local_fst(*lm_fst_);
+    Matcher<StdArcLookAheadFst> ref_matcher(local_fst, MATCH_INPUT);
+    EXPECT_NE(&ref_matcher.GetFst(), &local_fst);
+    EXPECT_EQ(&ref_matcher.GetFst().GetFst(), &local_fst.GetFst());
+    EXPECT_EQ(ref_matcher.Flags(), 0u);
+    EXPECT_EQ(ref_matcher.Flags(),
+              Matcher<StdFst>(local_fst, MATCH_INPUT).Flags());
+
+    Matcher<StdArcLookAheadFst> ptr_matcher(&local_fst, MATCH_INPUT);
+    EXPECT_EQ(&ptr_matcher.GetFst(), &local_fst);
+
+    copied_unsafe.reset(ptr_matcher.Copy(/*safe=*/false));
+    EXPECT_NE(&copied_unsafe->GetFst(), &local_fst);
+    EXPECT_EQ(&copied_unsafe->GetFst().GetFst(), &local_fst.GetFst());
+
+    copied_safe.reset(ptr_matcher.Copy(/*safe=*/true));
+    EXPECT_NE(&copied_safe->GetFst(), &local_fst);
+    EXPECT_NE(&copied_safe->GetFst().GetFst(), &local_fst.GetFst());
+  }
+  IterateAndMatch(copied_unsafe->GetFst(), copied_unsafe.get());
+  IterateAndMatch(copied_safe->GetFst(), copied_safe.get());
+
+  // Owning construction from a temporary MatcherFst keeps the FST alive.
+  Matcher<StdArcLookAheadFst> temp_matcher(StdArcLookAheadFst(*lm_fst_),
+                                           MATCH_INPUT);
+  EXPECT_EQ(temp_matcher.GetFst().NumStates(), lm_fst_->NumStates());
+  EXPECT_EQ(temp_matcher.Priority(0), lm_fst_->NumArcs(0));
+  IterateAndMatch(temp_matcher.GetFst(), &temp_matcher);
+}
+
+// Verifies LookAheadMatcher<MatcherFst> ownership on temporaries, non-owning
+// pointer construction, safe/unsafe copies, Flags(), GetFst/Final/Priority, and
+// typed composition filters.
+TEST_F(MatcherTest, MatcherFstLookAheadMatcher) {
+  // Construction from a reference copies the MatcherFst (sharing its impl),
+  // pointer construction aliases the caller's, and both safe and unsafe copies
+  // own a MatcherFst that outlives the source.
+  std::unique_ptr<LookAheadMatcher<StdArcLookAheadFst>> copied_safe;
+  std::unique_ptr<LookAheadMatcher<StdArcLookAheadFst>> copied_unsafe;
+  {
+    StdArcLookAheadFst local_fst(*lm_fst_);
+    LookAheadMatcher<StdArcLookAheadFst> ref_matcher(local_fst, MATCH_INPUT);
+    EXPECT_NE(&ref_matcher.GetFst(), &local_fst);
+    EXPECT_EQ(&ref_matcher.GetFst().GetFst(), &local_fst.GetFst());
+    EXPECT_NE(ref_matcher.Flags() & kInputLookAheadMatcher, 0u);
+    EXPECT_EQ(ref_matcher.Flags(),
+              LookAheadMatcher<StdFst>(local_fst, MATCH_INPUT).Flags());
+
+    LookAheadMatcher<StdArcLookAheadFst> ptr_matcher(&local_fst, MATCH_INPUT);
+    EXPECT_EQ(&ptr_matcher.GetFst(), &local_fst);
+
+    copied_unsafe.reset(ptr_matcher.Copy(/*safe=*/false));
+    EXPECT_NE(&copied_unsafe->GetFst(), &local_fst);
+    EXPECT_EQ(&copied_unsafe->GetFst().GetFst(), &local_fst.GetFst());
+
+    copied_safe.reset(ptr_matcher.Copy(/*safe=*/true));
+    EXPECT_NE(&copied_safe->GetFst(), &local_fst);
+    EXPECT_NE(&copied_safe->GetFst().GetFst(), &local_fst.GetFst());
+  }
+  IterateAndMatch(copied_unsafe->GetFst(), copied_unsafe.get());
+  IterateAndMatch(copied_safe->GetFst(), copied_safe.get());
+
+  // Owning construction from a temporary MatcherFst keeps the FST alive.
+  LookAheadMatcher<StdArcLookAheadFst> temp_matcher(
+      StdArcLookAheadFst(*lm_fst_), MATCH_INPUT);
+  EXPECT_EQ(temp_matcher.GetFst().NumStates(), lm_fst_->NumStates());
+  EXPECT_EQ(temp_matcher.Priority(0), lm_fst_->NumArcs(0));
+  IterateAndMatch(temp_matcher.GetFst(), &temp_matcher);
+
+  // Typed composition instantiates LookAheadMatcher<MatcherFst> in
+  // ComposeFstImpl and LookAheadComposeFilter and runs it through a safe copy.
+  StdVectorFst sorted_m1(*mfst1_);
+  ArcSort(&sorted_m1, OLabelCompare<Arc>());
+  StdArcLookAheadFst la_m1(sorted_m1);
+  using M1 = LookAheadMatcher<StdArcLookAheadFst>;
+  using M2 = Matcher<StdVectorFst>;
+  using BaseFilter = AltSequenceComposeFilter<M1, M2>;
+  using Filter = LookAheadComposeFilter<BaseFilter, M1, M2, MATCH_OUTPUT>;
+  ComposeFstImplOptions<M1, M2, Filter> opts;
+  ComposeFst<Arc> cfst(la_m1, *mfst3_, opts);
+  ComposeFst<Arc> cfst_safe(cfst, /*safe=*/true);
+  ASSERT_TRUE(Verify(cfst_safe));
+  EXPECT_TRUE(Equal(ComposeFst<Arc>(sorted_m1, *mfst3_), cfst_safe));
+}
+
+// Verifies StateIterator, ArcIterator, Matcher, and LookAheadMatcher
+// specializations match MatcherFst instantiations with a custom Data parameter.
+TEST_F(MatcherTest, MatcherFstCustomDataSpecializations) {
+  using CustomArcLookAheadFst = MatcherFst<
+      ConstFst<Arc>, ArcLookAheadMatcher<SortedMatcher<ConstFst<Arc>>>,
+      kCustomDataMatcherFstName, CustomMatcherFstInit, CustomMatcherData>;
+  const CustomArcLookAheadFst cfst(*lm_fst_);
+
+  StateId num_states = 0;
+  for (StateIterator<CustomArcLookAheadFst> siter(cfst); !siter.Done();
+       siter.Next()) {
+    ++num_states;
+    size_t num_arcs = 0;
+    for (ArcIterator<CustomArcLookAheadFst> aiter(cfst, siter.Value());
+         !aiter.Done(); aiter.Next()) {
+      ++num_arcs;
+    }
+    EXPECT_EQ(num_arcs, cfst.NumArcs(siter.Value()));
+  }
+  EXPECT_EQ(num_states, cfst.NumStates());
+
+  Matcher<CustomArcLookAheadFst> matcher(cfst, MATCH_INPUT);
+  EXPECT_EQ(matcher.GetFst().NumStates(), cfst.NumStates());
+  EXPECT_EQ(matcher.Flags(), 0u);
+  IterateAndMatch(matcher.GetFst(), &matcher);
+
+  LookAheadMatcher<CustomArcLookAheadFst> lmatcher(cfst, MATCH_INPUT);
+  EXPECT_EQ(lmatcher.GetFst().NumStates(), cfst.NumStates());
+  EXPECT_NE(lmatcher.Flags() & kInputLookAheadMatcher, 0u);
+  IterateAndMatch(lmatcher.GetFst(), &lmatcher);
 }
 
 }  // namespace
