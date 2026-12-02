@@ -34,6 +34,7 @@
 #include "absl/log/flags.h"
 #include "openfst/extensions/compress/elias.h"
 #include "openfst/lib/arc.h"
+#include "openfst/lib/fst.h"
 #include "openfst/lib/isomorphic.h"
 #include "openfst/lib/mutable-fst.h"
 #include "openfst/lib/properties.h"
@@ -355,6 +356,32 @@ TEST_F(CompressTest, DecompressFailsOnTruncatedUnweightedFlagAndWeights) {
     StdVectorFst output_fst;
     EXPECT_FALSE(Decompress(istrm, "truncated_weights", &output_fst));
   }
+}
+
+// Verifies Compress/Decompress and BfsOrder treat a startless non-empty FST as
+// empty rather than encoding unreachable states and decoding with Start() == 0.
+TEST_F(CompressTest, StartlessNonEmptyFst) {
+  StdVectorFst startless;
+  const auto s0 = startless.AddState();
+  startless.AddState();
+  const auto s2 = startless.AddState();
+  startless.SetFinal(s2, StdArc::Weight::One());
+  startless.AddArc(s0, StdArc(1, 1, StdArc::Weight::One(), s2));
+  ASSERT_EQ(startless.Start(), kNoStateId);
+
+  Compressor<StdArc> compressor;
+  std::vector<StateId> order;
+  compressor.BfsOrder(startless, &order);
+  EXPECT_TRUE(order.empty());
+
+  std::ostringstream ostrm;
+  ASSERT_TRUE(Compress(startless, ostrm));
+  std::istringstream istrm(ostrm.str());
+  StdVectorFst output_fst;
+  ASSERT_TRUE(Decompress(istrm, "startless", &output_fst));
+  EXPECT_EQ(output_fst.NumStates(), 0);
+  EXPECT_EQ(output_fst.Start(), kNoStateId);
+  EXPECT_TRUE(Isomorphic(StdVectorFst(), output_fst));
 }
 
 }  // namespace

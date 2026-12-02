@@ -329,6 +329,10 @@ void Compressor<Arc>::BfsOrder(const ExpandedFst<Arc>& fst,
     StateId num_bfs_states_ = 0;
   };
 
+  if (fst.Start() == kNoStateId) {
+    order->clear();
+    return;
+  }
   order->assign(fst.NumStates(), kNoStateId);
   BfsVisitor visitor(order);
   FifoQueue<StateId> queue;
@@ -339,6 +343,10 @@ template <class Arc>
 void Compressor<Arc>::Preprocess(const Fst<Arc>& fst,
                                  MutableFst<Arc>* preprocessedfst,
                                  EncodeMapper<Arc>* encoder) {
+  if (fst.Start() == kNoStateId) {
+    preprocessedfst->DeleteStates();
+    return;
+  }
   *preprocessedfst = fst;
   if (!preprocessedfst->NumStates()) return;
   // Relabels the edges and develops a dictionary.
