@@ -588,5 +588,46 @@ TEST_F(ReplaceTest, GetStateTable) {
   EXPECT_EQ(1, replace.GetStateTable().Size());
 }
 
+// Verifies ReplaceUtil treats startless non-empty sub-FSTs as empty without
+// indexing an empty SCC vector when analyzing cyclic dependencies.
+TEST_F(ReplaceTest, StartlessNonEmptyFstTest) {
+  // Self-referencing startless non-empty FST (Start() == kNoStateId).
+  VectorFst<Arc> startless;
+  startless.AddStates(2);
+  startless.SetFinal(1, Arc::Weight::One());
+  startless.AddArc(0, Arc(0, 2, Arc::Weight::One(), 1));
+  startless.AddArc(1, Arc(0, 1, Arc::Weight::One(), 0));
+  ASSERT_EQ(startless.Start(), kNoStateId);
+
+  // Startless FST as the root: dead arcs do not create cyclic dependencies.
+  {
+    std::vector<FstTuple> fst_array = {FstTuple(1, &startless)};
+    ReplaceUtil<Arc> replace_util(fst_array, ReplaceUtilOptions(1));
+    EXPECT_FALSE(replace_util.CyclicDependencies());
+    const StateId scc = replace_util.SCC(1);
+    EXPECT_EQ(replace_util.SCCProperties(scc),
+              kReplaceSCCLeftLinear | kReplaceSCCRightLinear);
+  }
+
+  // Startless FST paired with a cyclic root FST so GetSCCProperties
+  // traverses the SCC loop across all entries in fst_array_.
+  {
+    VectorFst<Arc> cyclic_root;
+    cyclic_root.AddStates(2);
+    cyclic_root.SetStart(0);
+    cyclic_root.SetFinal(1, Arc::Weight::One());
+    cyclic_root.AddArc(0, Arc(0, 1, Arc::Weight::One(), 1));
+    cyclic_root.AddArc(0, Arc(0, 2, Arc::Weight::One(), 1));
+
+    std::vector<FstTuple> fst_array = {FstTuple(1, &cyclic_root),
+                                       FstTuple(2, &startless)};
+    ReplaceUtil<Arc> replace_util(fst_array, ReplaceUtilOptions(1));
+    EXPECT_TRUE(replace_util.CyclicDependencies());
+    const StateId startless_scc = replace_util.SCC(2);
+    EXPECT_EQ(replace_util.SCCProperties(startless_scc),
+              kReplaceSCCLeftLinear | kReplaceSCCRightLinear);
+  }
+}
+
 }  // namespace
 }  // namespace fst

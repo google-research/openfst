@@ -66,5 +66,19 @@ TEST_F(RmFinalEpsilonTest, RmEpsilon) {
   ASSERT_TRUE(Verify(nfst));
 }
 
+// Verifies RmFinalEpsilon handles a non-empty startless FST without indexing
+// empty coaccessibility vectors and trims unreachable states.
+TEST_F(RmFinalEpsilonTest, StartlessNonEmptyFst) {
+  VectorFst<Arc> startless;
+  startless.AddStates(2);
+  startless.SetFinal(0, Arc::Weight::One());
+  startless.SetFinal(1, Arc::Weight::One());
+  startless.AddArc(0, Arc(0, 0, Arc::Weight::One(), 1));
+
+  RmFinalEpsilon(&startless);
+  EXPECT_EQ(startless.NumStates(), 0);
+  EXPECT_TRUE(Verify(startless));
+}
+
 }  // namespace
 }  // namespace fst

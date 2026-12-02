@@ -23,6 +23,7 @@
 
 #include "gtest/gtest.h"
 #include "openfst/lib/arc.h"
+#include "openfst/lib/fst.h"
 #include "openfst/lib/test-properties.h"
 #include "openfst/lib/vector-fst.h"
 
@@ -273,6 +274,31 @@ TEST(PropertiesTest,
       transducer, kAcceptor | kIDeterministic, /*known=*/nullptr);
   EXPECT_EQ(props & (kAcceptorMask | kIDeterministic),
             kNotAcceptor | kIDeterministic);
+}
+
+// Verifies ComputeProperties does not index an empty SCC vector when an FST has
+// weighted arcs and Start() == kNoStateId, while preserving compatibility with
+// stored properties.
+TEST(PropertiesTest, ComputePropertiesStartlessNonEmptyFst) {
+  VectorFst<Arc> weighted_cyclic;
+  const auto s0 = weighted_cyclic.AddState();
+  weighted_cyclic.AddArc(s0, Arc(1, 2, Weight(2.0), s0));
+  ASSERT_EQ(weighted_cyclic.Start(), kNoStateId);
+
+  uint64_t known = 0;
+  const uint64_t props =
+      internal::ComputeProperties(weighted_cyclic, kFstProperties, &known);
+  EXPECT_TRUE(props & kWeighted);
+  EXPECT_TRUE(props & kNotAcceptor);
+  EXPECT_TRUE(props & kNotTopSorted);
+  EXPECT_TRUE(props & kUnweightedCycles);
+  EXPECT_TRUE(internal::CompatProperties(
+      weighted_cyclic.Properties(kFstProperties, false), props));
+
+  const uint64_t tested_props =
+      weighted_cyclic.Properties(kFstProperties, /*test=*/true);
+  EXPECT_EQ(tested_props & kError, 0);
+  EXPECT_TRUE(tested_props & kWeighted);
 }
 
 }  // namespace

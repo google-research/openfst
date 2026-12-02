@@ -37,6 +37,10 @@ template <class Arc>
 void RmFinalEpsilon(MutableFst<Arc>* fst) {
   using StateId = typename Arc::StateId;
   using Weight = typename Arc::Weight;
+  if (fst->Start() == kNoStateId) {
+    fst->DeleteStates();
+    return;
+  }
   // Determines the coaccesibility of states.
   std::vector<bool> access;
   std::vector<bool> coaccess;

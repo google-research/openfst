@@ -136,7 +136,7 @@ uint64_t ComputeProperties(const Fst<Arc>& fst, uint64_t mask,
         if (arc.weight != Weight::One() && arc.weight != Weight::Zero()) {
           comp_props |= kWeighted;
           comp_props &= ~kUnweighted;
-          if ((comp_props & kUnweightedCycles) &&
+          if ((comp_props & kUnweightedCycles) && !scc.empty() &&
               scc[s] == scc[arc.nextstate]) {
             comp_props |= kWeightedCycles;
             comp_props &= ~kUnweightedCycles;

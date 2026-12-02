@@ -55,10 +55,17 @@ void Reverse(const Fst<FromArc>& ifst, MutableFst<ToArc>* ofst,
   ofst->DeleteStates();
   ofst->SetInputSymbols(ifst.InputSymbols());
   ofst->SetOutputSymbols(ifst.OutputSymbols());
+  const StateId istart = ifst.Start();
+  if (istart == kNoStateId) {
+    ofst->SetStart(ofst->AddState());
+    if (ifst.Properties(kError, false)) {
+      ofst->SetProperties(kError, kError);
+    }
+    return;
+  }
   if (std::optional<StateId> num_states = ifst.NumStatesIfKnown()) {
     ofst->ReserveStates(*num_states + 1);
   }
-  StateId istart = ifst.Start();
   StateId ostart = kNoStateId;
   StateId offset = 0;
   uint64_t dfs_iprops = 0;

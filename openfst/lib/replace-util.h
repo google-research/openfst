@@ -357,7 +357,7 @@ void ReplaceUtil<Arc>::GetDependencies(bool stats) const {
   // FST being replaced
   for (Label ilabel = 0; ilabel < fst_array_.size(); ++ilabel) {
     const auto* ifst = fst_array_[ilabel];
-    if (!ifst) continue;
+    if (!ifst || ifst->Start() == kNoStateId) continue;
     ReplaceStats* ilabel_stats = have_stats_ ? &stats_[ilabel] : nullptr;
     for (StateIterator<Fst<Arc>> siter(*ifst); !siter.Done(); siter.Next()) {
       const auto s = siter.Value();
@@ -440,12 +440,8 @@ void ReplaceUtil<Arc>::CheckMutableFsts() {
 template <class Arc>
 void ReplaceUtil<Arc>::Connect() {
   CheckMutableFsts();
-  static constexpr auto props = kAccessible | kCoAccessible;
   for (auto* mutable_fst : mutable_fst_array_) {
-    if (!mutable_fst) continue;
-    if (mutable_fst->Properties(props, false) != props) {
-      fst::Connect(mutable_fst);
-    }
+    if (mutable_fst) fst::Connect(mutable_fst);
   }
   GetDependencies(false);
   for (Label i = 0; i < mutable_fst_array_.size(); ++i) {
@@ -613,6 +609,7 @@ void ReplaceUtil<Arc>::GetSCCProperties() const {
       depsccprops_[depscc] |= kReplaceSCCNonTrivial;
     }
     depscc_visited[depscc] = true;
+    if (fst->Start() == kNoStateId) continue;
     std::vector<StateId> fstscc;  // SCCs of the current FST.
     uint64_t fstprops;
     SccVisitor<Arc> scc_visitor(&fstscc, nullptr, nullptr, &fstprops);

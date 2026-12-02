@@ -26,6 +26,7 @@
 #include "gtest/gtest.h"
 #include "openfst/lib/arc.h"
 #include "openfst/lib/equal.h"
+#include "openfst/lib/properties.h"
 #include "openfst/lib/vector-fst.h"
 #include "openfst/lib/verify.h"
 #include "openfst/script/equal.h"
@@ -120,6 +121,34 @@ TEST_F(ReverseTest, ReverseFstClass) {
   container = std::make_unique<s::VectorFstClass>(rfst3.ArcType());
   script::Reverse(rfst3, container.get(), false);
   ASSERT_TRUE(Equal(*container, rfst4));
+}
+
+// Verifies Reverse treats a startless non-empty FST (with a weighted final
+// state) as empty without indexing an empty SCC vector, matching Reverse on an
+// empty FST and preserving kError.
+TEST_F(ReverseTest, ReverseStartlessNonEmptyFst) {
+  VectorFst<Arc> expected_empty;
+  expected_empty.AddState();
+  expected_empty.SetStart(0);
+
+  VectorFst<Arc> startless;
+  startless.AddStates(2);
+  startless.SetFinal(1, Arc::Weight(2.0));
+  startless.AddArc(0, Arc(1, 1, Arc::Weight::One(), 1));
+  startless.AddArc(1, Arc(2, 2, Arc::Weight::One(), 0));
+
+  for (const bool require_superinitial : {false, true}) {
+    VectorFst<Arc> reversed;
+    Reverse(startless, &reversed, require_superinitial);
+    EXPECT_TRUE(Verify(reversed));
+    EXPECT_TRUE(Equal(expected_empty, reversed));
+    EXPECT_EQ(reversed.Properties(kError, false), 0);
+  }
+
+  startless.SetProperties(kError, kError);
+  VectorFst<Arc> reversed_err;
+  Reverse(startless, &reversed_err, /*require_superinitial=*/false);
+  EXPECT_NE(reversed_err.Properties(kError, false), 0);
 }
 
 }  // namespace
