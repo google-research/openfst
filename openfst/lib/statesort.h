@@ -45,12 +45,14 @@ void StateSort(MutableFst<Arc>* fst,
     fst->SetProperties(kError, kError);
     return;
   }
-  if (fst->Start() == kNoStateId) return;
+  if (order.empty()) return;
   const auto props = fst->Properties(kStateSortProperties, false);
   std::vector<bool> done(order.size(), false);
   std::vector<Arc> arcsa;
   std::vector<Arc> arcsb;
-  fst->SetStart(order[fst->Start()]);
+  if (const auto start = fst->Start(); start != kNoStateId) {
+    fst->SetStart(order[start]);
+  }
   for (StateIterator<MutableFst<Arc>> siter(*fst); !siter.Done();
        siter.Next()) {
     auto s1 = siter.Value();

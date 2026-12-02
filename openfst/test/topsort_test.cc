@@ -21,12 +21,15 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "openfst/compat/file_path.h"
 #include "gtest/gtest.h"
 #include "openfst/lib/arc.h"
 #include "openfst/lib/equal.h"
+#include "openfst/lib/fst.h"
 #include "openfst/lib/properties.h"
+#include "openfst/lib/statesort.h"
 #include "openfst/lib/vector-fst.h"
 #include "openfst/lib/verify.h"
 
@@ -87,6 +90,46 @@ TEST_F(TopsortTest, Topsort) {
   ASSERT_TRUE(nfst.Properties(kAcyclic, true));
   ASSERT_TRUE(nfst.Properties(kInitialAcyclic, true));
   ASSERT_TRUE(is_acyclic);
+}
+
+// Verifies StateSort reorders states and clears stale ordering properties on a
+// startless non-empty FST while leaving Start() unset.
+TEST(StateSortTest, StartlessNonEmptyFst) {
+  VectorFst<Arc> fst;
+  const auto s0 = fst.AddState();
+  const auto s1 = fst.AddState();
+  const auto s2 = fst.AddState();
+  fst.SetFinal(s0, Arc::Weight(2.0f));
+  fst.AddArc(s1, Arc(1, 1, Arc::Weight(0.5f), s0));
+  fst.AddArc(s2, Arc(2, 2, Arc::Weight(1.5f), s1));
+  ASSERT_EQ(fst.Start(), kNoStateId);
+  ASSERT_TRUE(fst.Properties(kNotTopSorted, /*test=*/true) & kNotTopSorted);
+
+  StateSort(&fst, std::vector<Arc::StateId>{2, 1, 0});
+
+  EXPECT_EQ(fst.Start(), kNoStateId);
+  EXPECT_EQ(fst.Properties(kError, /*test=*/false), 0);
+  EXPECT_EQ(fst.Properties(kNotTopSorted, /*test=*/false), 0);
+  EXPECT_TRUE(fst.Properties(kTopSorted, /*test=*/true) & kTopSorted);
+
+  VectorFst<Arc> expected;
+  const auto e0 = expected.AddState();
+  const auto e1 = expected.AddState();
+  const auto e2 = expected.AddState();
+  expected.AddArc(e0, Arc(2, 2, Arc::Weight(1.5f), e1));
+  expected.AddArc(e1, Arc(1, 1, Arc::Weight(0.5f), e2));
+  expected.SetFinal(e2, Arc::Weight(2.0f));
+  EXPECT_TRUE(Equal(expected, fst));
+}
+
+// Verifies StateSort preserves null FST properties on an empty FST with an
+// empty order vector.
+TEST(StateSortTest, EmptyFst) {
+  VectorFst<Arc> empty;
+  StateSort(&empty, std::vector<Arc::StateId>{});
+  EXPECT_EQ(empty.Properties(kCopyProperties, /*test=*/false), kNullProperties);
+  EXPECT_EQ(empty.NumStates(), 0);
+  EXPECT_EQ(empty.Start(), kNoStateId);
 }
 
 }  // namespace
