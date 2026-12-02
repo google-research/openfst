@@ -21,11 +21,17 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "openfst/compat/file_path.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "openfst/lib/arc-map.h"
 #include "openfst/lib/arc.h"
+#include "openfst/lib/arcfilter.h"
 #include "openfst/lib/equivalent.h"
+#include "openfst/lib/fst.h"
+#include "openfst/lib/properties.h"
 #include "openfst/lib/queue.h"
 #include "openfst/lib/vector-fst.h"
 #include "openfst/lib/verify.h"
@@ -33,8 +39,36 @@
 namespace fst {
 namespace {
 
+using ::testing::ElementsAre;
+using ::testing::IsEmpty;
+
 using Arc = StdArc;
 using StateId = Arc::StateId;
+
+class OrderRecordingVisitor {
+ public:
+  explicit OrderRecordingVisitor(StateId abort_at = kNoStateId)
+      : abort_at_(abort_at) {}
+
+  void InitVisit(const Fst<Arc>&) const {}
+  bool InitState(StateId s, StateId) {
+    discovered_.push_back(s);
+    return s != abort_at_;
+  }
+  constexpr bool WhiteArc(StateId, const Arc&) const { return true; }
+  constexpr bool GreyArc(StateId, const Arc&) const { return true; }
+  constexpr bool BlackArc(StateId, const Arc&) const { return true; }
+  void FinishState(StateId s) { finished_.push_back(s); }
+  void FinishVisit() const {}
+
+  const std::vector<StateId>& Discovered() const { return discovered_; }
+  const std::vector<StateId>& Finished() const { return finished_; }
+
+ private:
+  StateId abort_at_;
+  std::vector<StateId> discovered_;
+  std::vector<StateId> finished_;
+};
 
 class VisitTest : public testing::Test {
  protected:
@@ -106,6 +140,73 @@ TEST_F(VisitTest, BfsVisit) {
   Visit(*vfst1_, &copy_visitor3, &fifo_queue1);
   ASSERT_TRUE(Verify(cfst2));
   ASSERT_TRUE(Equivalent(*vfst4_, cfst2));
+}
+
+// Verifies Visit lazily constructs StateIterator to discover unreachable states
+// beyond Start() in a non-expanded FST.
+TEST_F(VisitTest, NonExpandedFstWithUnreachableState) {
+  VectorFst<Arc> base;
+  const auto s0 = base.AddState();
+  base.AddState();  // Unreachable state 1.
+  base.SetStart(s0);
+
+  ArcMapFst<Arc, Arc, IdentityArcMapper<Arc>> non_expanded(
+      base, IdentityArcMapper<Arc>());
+  ASSERT_EQ(non_expanded.Properties(kExpanded, false), 0);
+  ASSERT_FALSE(non_expanded.NumStatesIfKnown().has_value());
+
+  OrderRecordingVisitor visitor;
+  FifoQueue<StateId> queue;
+  Visit(non_expanded, &visitor, &queue, AnyArcFilter<Arc>(),
+        /*access_only=*/false);
+  EXPECT_THAT(visitor.Discovered(), ElementsAre(0, 1));
+  EXPECT_THAT(visitor.Finished(), ElementsAre(0, 1));
+}
+
+// Verifies Visit stops immediately on early abort without scanning for
+// unreachable states.
+TEST_F(VisitTest, EarlyAbortSkipsUnreachableStates) {
+  VectorFst<Arc> base;
+  const auto s0 = base.AddState();
+  base.AddState();  // Unreachable state 1.
+  base.SetStart(s0);
+
+  ArcMapFst<Arc, Arc, IdentityArcMapper<Arc>> non_expanded(
+      base, IdentityArcMapper<Arc>());
+  ASSERT_EQ(non_expanded.Properties(kExpanded, false), 0);
+  ASSERT_FALSE(non_expanded.NumStatesIfKnown().has_value());
+
+  OrderRecordingVisitor visitor(/*abort_at=*/s0);
+  FifoQueue<StateId> queue;
+  Visit(non_expanded, &visitor, &queue, AnyArcFilter<Arc>(),
+        /*access_only=*/false);
+  EXPECT_THAT(visitor.Discovered(), ElementsAre(0));
+  EXPECT_THAT(visitor.Finished(), ElementsAre(0));
+}
+
+// Verifies Visit visits no states when Start() == kNoStateId.
+TEST_F(VisitTest, EmptyFsts) {
+  VectorFst<Arc> empty;
+  OrderRecordingVisitor expanded_visitor;
+  FifoQueue<StateId> expanded_queue;
+  Visit(empty, &expanded_visitor, &expanded_queue);
+  EXPECT_THAT(expanded_visitor.Discovered(), IsEmpty());
+
+  ArcMapFst<Arc, Arc, IdentityArcMapper<Arc>> non_expanded_empty(
+      empty, IdentityArcMapper<Arc>());
+  OrderRecordingVisitor non_expanded_visitor;
+  FifoQueue<StateId> non_expanded_queue;
+  Visit(non_expanded_empty, &non_expanded_visitor, &non_expanded_queue);
+  EXPECT_THAT(non_expanded_visitor.Discovered(), IsEmpty());
+
+  // Start() == kNoStateId is treated as an empty FST even if states were added.
+  VectorFst<Arc> startless;
+  startless.AddState();
+  ASSERT_EQ(startless.Start(), kNoStateId);
+  OrderRecordingVisitor startless_visitor;
+  FifoQueue<StateId> startless_queue;
+  Visit(startless, &startless_visitor, &startless_queue);
+  EXPECT_THAT(startless_visitor.Discovered(), IsEmpty());
 }
 
 }  // namespace

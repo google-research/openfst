@@ -23,13 +23,13 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <stack>
 #include <vector>
 
 #include "openfst/lib/arcfilter.h"
 #include "openfst/lib/fst.h"
 #include "openfst/lib/memory.h"
-#include "openfst/lib/properties.h"
 
 namespace fst {
 
@@ -124,14 +124,13 @@ void DfsVisit(const FST& fst, Visitor* visitor, ArcFilter filter,
     kGrey = 1,   // Discovered but unfinished.
     kBlack = 2,  // Finished.
   };
-  std::vector<StateColor> state_color;
+  // Exact number of states if known, otherwise lower bound.
+  const auto num_states = fst.NumStatesIfKnown();
+  StateId nstates = num_states.value_or(start + 1);
+  std::vector<StateColor> state_color(nstates, StateColor::kWhite);
   std::stack<internal::DfsState<FST>*> state_stack;  // DFS execution stack.
   MemoryPool<internal::DfsState<FST>> state_pool;    // Pool for DFSStates.
-  // Exact number of states if known, otherwise lower bound.
-  StateId nstates = fst.NumStatesIfKnown().value_or(start + 1);
-  const bool expanded = fst.Properties(kExpanded, false);
-  state_color.resize(nstates, StateColor::kWhite);
-  StateIterator<FST> siter(fst);
+  std::optional<StateIterator<FST>> siter;
   // Continue DFS while true.
   bool dfs = true;
   // Iterate over trees in DFS forest.
@@ -191,15 +190,16 @@ void DfsVisit(const FST& fst, Visitor* visitor, ArcFilter filter,
           break;
       }
     }
-    if (access_only) break;
+    if (!dfs || access_only) break;
     // Finds next tree root.
     for (root = root == start ? 0 : root + 1;
          root < nstates && state_color[root] != StateColor::kWhite; ++root) {
     }
     // Checks for a state beyond the largest known state.
-    if (!expanded && root == nstates) {
-      for (; !siter.Done(); siter.Next()) {
-        if (siter.Value() == nstates) {
+    if (!num_states.has_value() && root == nstates) {
+      if (!siter.has_value()) siter.emplace(fst);
+      for (; !siter->Done(); siter->Next()) {
+        if (siter->Value() == nstates) {
           ++nstates;
           state_color.push_back(StateColor::kWhite);
           break;

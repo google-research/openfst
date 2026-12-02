@@ -21,13 +21,13 @@
 #define OPENFST_LIB_VISIT_H_
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "openfst/lib/arcfilter.h"
 #include "openfst/lib/fst.h"
 #include "openfst/lib/memory.h"
 #include "openfst/lib/mutable-fst.h"
-#include "openfst/lib/properties.h"
 
 namespace fst {
 
@@ -89,15 +89,13 @@ void Visit(const FST& fst, Visitor* visitor, Queue* queue, ArcFilter filter,
   static constexpr uint8_t kBlackState = 0x04;  // Finished.
   // We destroy an iterator as soon as possible and mark it so.
   static constexpr uint8_t kArcIterDone = 0x08;
-  std::vector<uint8_t> state_status;
-  std::vector<ArcIterator<FST>*> arc_iterator;
-  MemoryPool<ArcIterator<FST>> aiter_pool;
   // Exact number of states if known, otherwise lower bound.
-  StateId nstates = fst.NumStatesIfKnown().value_or(start + 1);
-  const bool expanded = fst.Properties(kExpanded, false);
-  state_status.resize(nstates, kWhiteState);
-  arc_iterator.resize(nstates);
-  StateIterator<Fst<Arc>> siter(fst);
+  const auto num_states = fst.NumStatesIfKnown();
+  StateId nstates = num_states.value_or(start + 1);
+  std::vector<uint8_t> state_status(nstates, kWhiteState);
+  std::vector<ArcIterator<FST>*> arc_iterator(nstates);
+  MemoryPool<ArcIterator<FST>> aiter_pool;
+  std::optional<StateIterator<FST>> siter;
   // Continues visit while true.
   bool visit = true;
   // Iterates over trees in visit forest.
@@ -160,15 +158,16 @@ void Visit(const FST& fst, Visitor* visitor, Queue* queue, ArcFilter filter,
         state_status[state] |= kArcIterDone;
       }
     }
-    if (access_only) break;
+    if (!visit || access_only) break;
     // Finds next tree root.
     for (root = (root == start) ? 0 : root + 1;
          root < nstates && state_status[root] != kWhiteState; ++root) {
     }
-    // Check for a state beyond the largest known state.
-    if (!expanded && root == nstates) {
-      for (; !siter.Done(); siter.Next()) {
-        if (siter.Value() == nstates) {
+    // Checks for a state beyond the largest known state.
+    if (!num_states.has_value() && root == nstates) {
+      if (!siter.has_value()) siter.emplace(fst);
+      for (; !siter->Done(); siter->Next()) {
+        if (siter->Value() == nstates) {
           ++nstates;
           state_status.push_back(kWhiteState);
           arc_iterator.push_back(nullptr);
