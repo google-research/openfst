@@ -33,38 +33,9 @@ jobs:
     build-and-test-arm64-macos-cmake:
       runs-on: macos-latest
       timeout-minutes: 20
-      env:
-        cache-name: ${{github.job}}
       steps:
         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
           with:
             persist-credentials: false
-        - name: Set Build Parallelism
-          run: |
-            echo "NPROC=$(getconf _NPROCESSORS_ONLN)" >> $GITHUB_ENV
-        - name: Setup Python
-          uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
-        - name: Check Python
-          run: python --version
-        - name: Install dependendcies
-          run: |
-            python3 -m pip install --break-system-packages absl-py cython
-        - name: Setup ccache
-          uses: hendrikmuhs/ccache-action@f09c25b45002a07be2955cbe52e8cee55643f89d # v1.2.24
-          with:
-            key: cmake-cache-${{env.cache-name}}
-        - name: Configure
-          run: >-
-            cmake -S . -B build
-            -DCMAKE_BUILD_TYPE=Dev
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-            -DOPENFST_ENABLE_BIN=ON -DOPENFST_BUILD_TESTS=ON -DBUILD_SHARED_LIBS=ON
-            -DOPENFST_ENABLE_FSTS=ON -DOPENFST_ENABLE_GRM=ON -DOPENFST_ENABLE_PYTHON=ON
-            -DOPENFST_ENABLE_CATEGORIAL=ON
-        - name: Build
-          run: |
-            cmake --build build -j "$NPROC"
-        - name: Test
-          run: |
-            ctest --test-dir build --output-on-failure -j "$NPROC"
+        - name: Build and test with CMake
+          uses: ./.github/actions/cmake-build-and-test
