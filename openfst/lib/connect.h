@@ -46,6 +46,13 @@ template <class Arc>
 void Connect(MutableFst<Arc>* fst) {
   using StateId = typename Arc::StateId;
   constexpr uint64_t kTrimProperties = kAccessible | kCoAccessible;
+  if (fst->Start() == kNoStateId) {
+    if (fst->NumStates() > 0 ||
+        fst->Properties(kTrimProperties, false) != kTrimProperties) {
+      fst->DeleteStates();
+    }
+    return;
+  }
   if (fst->Properties(kTrimProperties, false) == kTrimProperties) return;
   std::vector<bool> access;
   std::vector<bool> coaccess;
@@ -62,8 +69,7 @@ void Connect(MutableFst<Arc>* fst) {
   constexpr uint64_t kSccVisitorMask =
       kTrimMask | kAcyclic | kCyclic | kInitialAcyclic | kInitialCyclic;
   if (dstates.empty()) {
-    fst->SetProperties(
-        props, fst->Start() != kNoStateId ? kSccVisitorMask : kTrimMask);
+    fst->SetProperties(props, kSccVisitorMask);
   } else {
     fst->DeleteStates(dstates);
     const uint64_t acyclic_props = props & (kAcyclic | kInitialAcyclic);

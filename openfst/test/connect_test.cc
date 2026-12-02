@@ -28,6 +28,7 @@
 #include "gtest/gtest.h"
 #include "openfst/lib/arc.h"
 #include "openfst/lib/equal.h"
+#include "openfst/lib/fst.h"
 #include "openfst/lib/properties.h"
 #include "openfst/lib/vector-fst.h"
 #include "openfst/lib/verify.h"
@@ -179,6 +180,33 @@ TEST_F(ConnectTest, ConnectDoesNotPreserveDeadCycle) {
   Connect(&dead_cycle);
   EXPECT_EQ(dead_cycle.Properties(kAcyclic, false), 0);
   EXPECT_EQ(dead_cycle.Properties(kAcyclic, true), kAcyclic);
+}
+
+// Verifies Connect trims all states of a non-empty FST with no start state,
+// including when kAccessible | kCoAccessible was cached beforehand via
+// Properties(..., /*test=*/true).
+TEST_F(ConnectTest, ConnectStartlessNonEmptyFst) {
+  VectorFst<Arc> startless;
+  startless.AddStates(2);
+  startless.SetFinal(1, Arc::Weight::One());
+  startless.AddArc(0, Arc(1, 1, Arc::Weight::One(), 0));
+  Connect(&startless);
+  EXPECT_EQ(startless.NumStates(), 0);
+  EXPECT_EQ(startless.Start(), kNoStateId);
+  EXPECT_TRUE(Verify(startless));
+
+  VectorFst<Arc> cached_startless;
+  cached_startless.AddStates(2);
+  cached_startless.SetFinal(1, Arc::Weight::One());
+  cached_startless.AddArc(0, Arc(1, 1, Arc::Weight::One(), 0));
+  ASSERT_NE(cached_startless.Properties(kAccessible, /*test=*/true), 0);
+  ASSERT_EQ(
+      cached_startless.Properties(kAccessible | kCoAccessible, /*test=*/false),
+      kAccessible | kCoAccessible);
+  Connect(&cached_startless);
+  EXPECT_EQ(cached_startless.NumStates(), 0);
+  EXPECT_EQ(cached_startless.Start(), kNoStateId);
+  EXPECT_TRUE(Verify(cached_startless));
 }
 
 }  // namespace
