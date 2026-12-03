@@ -12,6 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# NOTE: Bumping the minimum CMake version to 3.30+ enables CMP0168=NEW, which
+# changes FetchContent's `_deps` layout; update the cache paths in
+# `.github/actions/cache-fetchcontent/action.yml` at the same time.
 cmake_minimum_required(VERSION 3.22)
 
 # Custom "Dev" build type: optimized but without -DNDEBUG so that asserts remain

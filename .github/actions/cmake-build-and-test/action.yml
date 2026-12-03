@@ -14,8 +14,8 @@
 
 name: "Build and test OpenFst with CMake"
 description: >-
-  Installs Python dependencies, sets up ccache, configures, builds, and tests
-  OpenFst with CMake.
+  Installs Python dependencies, sets up ccache and FetchContent caching,
+  configures, builds, and tests OpenFst with CMake.
 
 runs:
   using: "composite"
@@ -37,6 +37,8 @@ runs:
       uses: hendrikmuhs/ccache-action@f09c25b45002a07be2955cbe52e8cee55643f89d # v1.2.24
       with:
         key: cmake-cache-${{ github.job }}
+    - name: Cache FetchContent dependencies
+      uses: ./.github/actions/cache-fetchcontent
     - name: Configure
       shell: bash
       run: >-
