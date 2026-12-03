@@ -504,6 +504,22 @@ TEST(SymbolTableReadTest, ReadOversizedSizeFails) {
   EXPECT_EQ(read_syms, nullptr);
 }
 
+// The table is complete and only its magic number is overwritten, so nothing
+// but the magic-number comparison can reject it.
+TEST(SymbolTableReadTest, ReadBadMagicNumberFailsAndSetsFailbit) {
+  SymbolTable syms("test");
+  std::ostringstream os;
+  syms.Write(os);
+  std::string data = os.str();
+  ASSERT_GE(data.size(), sizeof(int32_t));
+  constexpr int32_t bad_magic = 0x12345678;
+  std::memcpy(data.data(), &bad_magic, sizeof(bad_magic));
+  std::istringstream is(data);
+  std::unique_ptr<SymbolTable> read_syms(SymbolTable::Read(is, "test"));
+  EXPECT_EQ(read_syms, nullptr);
+  EXPECT_TRUE(is.fail());
+}
+
 TEST(SymbolTableStringTest, RoundTripStringAndStringView) {
   SymbolTable orig("test_syms");
   EXPECT_EQ(orig.AddSymbol("eps", 0), 0);

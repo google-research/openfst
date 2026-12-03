@@ -297,6 +297,11 @@ SymbolTableImpl* absl_nullable SymbolTableImpl::Read(std::istream& strm,
   if (strm.fail()) {
     LOG(ERROR) << "SymbolTable::Read: Read failed: " << source;
     return nullptr;
+  } else if (magic_number != kSymbolTableMagicNumber) {
+    LOG(ERROR) << "SymbolTable::Read: Bad magic number (" << magic_number
+               << "): " << source;
+    strm.setstate(std::ios_base::failbit);
+    return nullptr;
   }
   std::string name;
   ReadType(strm, &name);
