@@ -974,6 +974,8 @@ cc_test(
         ":test_main",
         "//openfst/compat:file_path",
         "//openfst/lib",
+        "//openfst/lib:symbol-table",
+        "//openfst/lib:util",
         "@com_google_googletest//:gtest",
     ],
 )

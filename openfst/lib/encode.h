@@ -20,6 +20,7 @@
 #ifndef OPENFST_LIB_ENCODE_H_
 #define OPENFST_LIB_ENCODE_H_
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <ios>
@@ -97,8 +98,8 @@ class EncodeTableHeader {
 
  private:
   std::string arctype_;
-  uint8_t flags_;
-  size_t size_;
+  uint8_t flags_ = 0;
+  size_t size_ = 0;
 };
 
 namespace internal {
@@ -128,12 +129,12 @@ class EncodeTable {
 
     static std::unique_ptr<const Triple> Read(std::istream& strm) {
       Label ilabel;
-      ReadType(strm, &ilabel);
+      if (!ReadType(strm, &ilabel)) return nullptr;
       Label olabel;
-      ReadType(strm, &olabel);
+      if (!ReadType(strm, &olabel)) return nullptr;
       Weight weight;
-      ReadType(strm, &weight);
-      return std::make_unique<const Triple>(ilabel, olabel, weight);
+      if (!ReadType(strm, &weight)) return nullptr;
+      return std::make_unique<const Triple>(ilabel, olabel, std::move(weight));
     }
 
     void Write(std::ostream& strm) const {
@@ -148,8 +149,8 @@ class EncodeTable {
               weight == other.weight);
     }
 
-    Label ilabel;
-    Label olabel;
+    Label ilabel = 0;
+    Label olabel = 0;
     Weight weight;
   };
 
@@ -236,6 +237,11 @@ class EncodeTable {
     }
   }
 
+  // Maximum number of encoded triples during read.
+  static constexpr uint64_t kMaxSize = MaxFstCount<Label>();
+  // Maximum number of triples reserved upfront during read.
+  static constexpr size_t kMaxReserveSize = 1 << 20;
+
  private:
   Label Encode(std::unique_ptr<const Triple> triple) {
     auto [iter, inserted] =
@@ -268,18 +274,45 @@ EncodeTable<Arc>* EncodeTable<Arc>::Read(std::istream& strm,
   } else if (!hdr.Read(strm, source)) {
     return nullptr;
   }
+  if (!hdr.ArcType().empty() && hdr.ArcType() != Arc::Type()) {
+    LOG(ERROR) << "EncodeTable::Read: Arc type mismatch: expected "
+               << Arc::Type() << ", got " << hdr.ArcType() << ": " << source;
+    return nullptr;
+  }
   const auto flags = hdr.Flags();
   const auto size = hdr.Size();
+  if (static_cast<uint64_t>(size) > kMaxSize) {
+    LOG(ERROR) << "EncodeTable::Read: Invalid table size (" << size
+               << "): " << source;
+    return nullptr;
+  }
   auto table = std::make_unique<EncodeTable>(flags);
-  for (int64_t i = 0; i < size; ++i) {
-    table->triples_.push_back(Triple::Read(strm));
-    table->triple2label_[table->triples_.back().get()] = table->triples_.size();
+  table->triples_.reserve(std::min<size_t>(size, kMaxReserveSize));
+  for (size_t i = 0; i < size; ++i) {
+    auto triple = Triple::Read(strm);
+    if (!triple) {
+      LOG(ERROR) << "EncodeTable::Read: Read failed: " << source;
+      return nullptr;
+    }
+    const auto* triple_ptr = triple.get();
+    table->triples_.push_back(std::move(triple));
+    table->triple2label_[triple_ptr] = table->triples_.size();
   }
   if (flags & kEncodeHasISymbols) {
     table->isymbols_.reset(SymbolTable::Read(strm, source));
+    if (!table->isymbols_) {
+      LOG(ERROR) << "EncodeTable::Read: Failed to read input symbols: "
+                 << source;
+      return nullptr;
+    }
   }
   if (flags & kEncodeHasOSymbols) {
     table->osymbols_.reset(SymbolTable::Read(strm, source));
+    if (!table->osymbols_) {
+      LOG(ERROR) << "EncodeTable::Read: Failed to read output symbols: "
+                 << source;
+      return nullptr;
+    }
   }
   if (!strm) {
     LOG(ERROR) << "EncodeTable::Read: Read failed: " << source;

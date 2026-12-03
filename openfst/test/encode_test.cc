@@ -19,7 +19,11 @@
 
 #include "openfst/lib/encode.h"
 
+#include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <memory>
+#include <sstream>
 #include <string>
 
 #include "openfst/compat/file_path.h"
@@ -27,7 +31,9 @@
 #include "openfst/lib/arc.h"
 #include "openfst/lib/equal.h"
 #include "openfst/lib/properties.h"
+#include "openfst/lib/symbol-table.h"
 #include "openfst/lib/topsort.h"
+#include "openfst/lib/util.h"
 #include "openfst/lib/vector-fst.h"
 #include "openfst/lib/verify.h"
 
@@ -218,6 +224,303 @@ TEST_F(EncodeTest, EncodeIOTest) {
   TopSort(&vfst2);
   ASSERT_TRUE(Verify(dfst2));
   ASSERT_TRUE(Equal(*dfst_cd_, vfst2));
+}
+
+// Verifies that EncodeMapper Write/Read round-trips attached symbol tables.
+TEST_F(EncodeTest, EncodeIOSymbolsTest) {
+  SymbolTable isyms("in");
+  isyms.AddSymbol("eps", 0);
+  isyms.AddSymbol("a", 1);
+  SymbolTable osyms("out");
+  osyms.AddSymbol("eps", 0);
+  osyms.AddSymbol("x", 1);
+
+  VectorFst<Arc> vfst(*pfst_);
+  vfst.SetInputSymbols(&isyms);
+  vfst.SetOutputSymbols(&osyms);
+
+  EncodeMapper<Arc> encoder1(kEncodeLabels | kEncodeWeights);
+  Encode(&vfst, &encoder1);
+
+  std::ostringstream oss;
+  ASSERT_TRUE(encoder1.Write(oss, "mem"));
+
+  std::istringstream iss(oss.str());
+  std::unique_ptr<EncodeMapper<Arc>> encoder2(
+      EncodeMapper<Arc>::Read(iss, "mem"));
+  ASSERT_NE(encoder2, nullptr);
+  ASSERT_NE(encoder2->InputSymbols(), nullptr);
+  ASSERT_NE(encoder2->OutputSymbols(), nullptr);
+  EXPECT_TRUE(CompatSymbols(&isyms, encoder2->InputSymbols()));
+  EXPECT_TRUE(CompatSymbols(&osyms, encoder2->OutputSymbols()));
+
+  // Re-writing the read mapper must also succeed.
+  std::ostringstream oss2;
+  EXPECT_TRUE(encoder2->Write(oss2, "mem2"));
+
+  Decode(&vfst, *encoder2);
+  EXPECT_TRUE(CompatSymbols(&isyms, vfst.InputSymbols()));
+  EXPECT_TRUE(CompatSymbols(&osyms, vfst.OutputSymbols()));
+  EXPECT_TRUE(Equal(*pfst_cd_, vfst));
+}
+
+// Rejects header sizes exceeding kMaxSize and large sizes on truncated streams.
+TEST(EncodeReadTest, OversizedOrTruncatedTableFails) {
+  using Table = internal::EncodeTable<StdArc>;
+
+  // Sizes exceeding kMaxSize must be rejected before reading any triples.
+  for (const size_t bad_size : {static_cast<size_t>(Table::kMaxSize + 1),
+                                std::numeric_limits<size_t>::max()}) {
+    EncodeTableHeader hdr;
+    hdr.SetArcType(StdArc::Type());
+    hdr.SetFlags(kEncodeLabels | kEncodeWeights);
+    hdr.SetSize(bad_size);
+
+    // Via stream header read: header succeeds, body is never touched.
+    std::ostringstream oss;
+    ASSERT_TRUE(hdr.Write(oss, "mem"));
+    std::istringstream iss(oss.str());
+    EXPECT_EQ(std::unique_ptr<EncodeMapper<StdArc>>(
+                  EncodeMapper<StdArc>::Read(iss, "mem")),
+              nullptr);
+    EXPECT_FALSE(iss.fail());
+    EXPECT_FALSE(iss.eof());
+
+    // Via pre-read header passed directly.
+    std::istringstream empty_body;
+    EXPECT_EQ(std::unique_ptr<Table>(Table::Read(empty_body, "mem", &hdr)),
+              nullptr);
+    EXPECT_FALSE(empty_body.fail());
+    EXPECT_FALSE(empty_body.eof());
+  }
+
+  // Large sizes within [kMaxReserveSize + 1, kMaxSize] on an empty body must
+  // cap upfront reservation and fail cleanly on EOF rather than OOMing.
+  for (const size_t large_size :
+       {Table::kMaxReserveSize + 1, static_cast<size_t>(Table::kMaxSize)}) {
+    EncodeTableHeader hdr;
+    hdr.SetArcType(StdArc::Type());
+    hdr.SetFlags(kEncodeLabels | kEncodeWeights);
+    hdr.SetSize(large_size);
+
+    std::istringstream empty_body;
+    EXPECT_EQ(std::unique_ptr<Table>(Table::Read(empty_body, "mem", &hdr)),
+              nullptr);
+    EXPECT_TRUE(empty_body.eof());
+  }
+}
+
+// Rejects streams truncated at any byte boundary before the complete payload.
+TEST(EncodeReadTest, TruncatedMidPayloadFails) {
+  SymbolTable isyms("in");
+  isyms.AddSymbol("a", 1);
+  SymbolTable osyms("out");
+  osyms.AddSymbol("b", 1);
+
+  VectorFst<StdArc> fst;
+  const auto s0 = fst.AddState();
+  const auto s1 = fst.AddState();
+  fst.SetStart(s0);
+  fst.SetFinal(s1, StdArc::Weight(0.25f));
+  fst.EmplaceArc(s0, 1, 2, StdArc::Weight(0.5f), s1);
+  fst.EmplaceArc(s0, 3, 4, StdArc::Weight(1.5f), s1);
+  fst.SetInputSymbols(&isyms);
+  fst.SetOutputSymbols(&osyms);
+
+  EncodeMapper<StdArc> encoder(kEncodeLabels | kEncodeWeights);
+  Encode(&fst, &encoder);
+  std::ostringstream oss;
+  ASSERT_TRUE(encoder.Write(oss, "mem"));
+  const std::string bytes = oss.str();
+  ASSERT_GT(bytes.size(), 0);
+
+  for (size_t len = 0; len < bytes.size(); ++len) {
+    std::istringstream iss(bytes.substr(0, len));
+    EXPECT_EQ(std::unique_ptr<EncodeMapper<StdArc>>(
+                  EncodeMapper<StdArc>::Read(iss, "truncated")),
+              nullptr)
+        << "Expected failure at truncated length " << len << " of "
+        << bytes.size();
+  }
+}
+
+// Rejects encode tables whose embedded symbol tables fail to read (e.g. bad
+// magic number or negative size), rather than returning a table with null
+// symbol pointers.
+TEST(EncodeReadTest, CorruptSymbolTableFails) {
+  // Starts with a bad magic number (rejected immediately when magic validation
+  // is enabled) followed by a valid name/available_key and a negative symbol
+  // count (rejected even when magic validation is disabled), with trailing
+  // padding so the stream never hits EOF.
+  const std::string bad_symtab = []() {
+    std::ostringstream oss;
+    const int32_t bad_magic = 0x12345678;
+    const std::string name = "x";
+    const int64_t available_key = 0;
+    const int64_t bad_size = -5;
+    WriteType(oss, bad_magic);
+    WriteType(oss, name);
+    WriteType(oss, available_key);
+    WriteType(oss, bad_size);
+    oss << std::string(64, '\0');
+    return oss.str();
+  }();
+
+  // Corrupt input or output symbol table alone.
+  for (const uint8_t sym_flag :
+       {internal::kEncodeHasISymbols, internal::kEncodeHasOSymbols}) {
+    EncodeTableHeader hdr;
+    hdr.SetArcType(StdArc::Type());
+    hdr.SetFlags(kEncodeLabels | sym_flag);
+    hdr.SetSize(0);
+    std::ostringstream oss;
+    ASSERT_TRUE(hdr.Write(oss, "mem"));
+    oss << bad_symtab;
+
+    std::istringstream iss(oss.str());
+    EXPECT_EQ(std::unique_ptr<EncodeMapper<StdArc>>(
+                  EncodeMapper<StdArc>::Read(iss, "bad_syms")),
+              nullptr)
+        << "sym_flag=" << static_cast<int>(sym_flag);
+  }
+
+  // Valid input symbol table followed by corrupt output symbol table.
+  {
+    SymbolTable isyms("in");
+    isyms.AddSymbol("a", 1);
+    EncodeTableHeader hdr;
+    hdr.SetArcType(StdArc::Type());
+    hdr.SetFlags(kEncodeLabels | internal::kEncodeHasISymbols |
+                 internal::kEncodeHasOSymbols);
+    hdr.SetSize(0);
+    std::ostringstream oss;
+    ASSERT_TRUE(hdr.Write(oss, "mem"));
+    ASSERT_TRUE(isyms.Write(oss));
+    oss << bad_symtab;
+
+    std::istringstream iss(oss.str());
+    EXPECT_EQ(std::unique_ptr<EncodeMapper<StdArc>>(
+                  EncodeMapper<StdArc>::Read(iss, "valid_isyms_bad_osyms")),
+              nullptr);
+  }
+}
+
+// Rejects encode tables with a mismatched or empty current-format arc type.
+TEST(EncodeReadTest, ArcTypeMismatchFails) {
+  VectorFst<StdArc> fst;
+  const auto s = fst.AddState();
+  fst.SetStart(s);
+  fst.SetFinal(s, StdArc::Weight::One());
+  fst.EmplaceArc(s, 1, 2, StdArc::Weight(0.5f), s);
+
+  EncodeMapper<StdArc> std_encoder(kEncodeLabels | kEncodeWeights);
+  Encode(&fst, &std_encoder);
+  std::ostringstream oss;
+  ASSERT_TRUE(std_encoder.Write(oss, "mem"));
+
+  // Reading a StdArc encode table as LogArc must fail.
+  {
+    std::istringstream iss(oss.str());
+    EXPECT_EQ(std::unique_ptr<EncodeMapper<LogArc>>(
+                  EncodeMapper<LogArc>::Read(iss, "mismatch")),
+              nullptr);
+  }
+
+  // Pre-read header with mismatched arc type must also fail.
+  {
+    EncodeTableHeader hdr;
+    hdr.SetArcType(LogArc::Type());
+    hdr.SetFlags(kEncodeLabels);
+    hdr.SetSize(0);
+    std::istringstream empty_body;
+    EXPECT_EQ(std::unique_ptr<EncodeMapper<StdArc>>(EncodeMapper<StdArc>::Read(
+                  empty_body, "mismatch_hdr", ENCODE, &hdr)),
+              nullptr);
+  }
+
+  // Current-format header with empty arc type must fail.
+  {
+    EncodeTableHeader hdr;
+    hdr.SetArcType("");
+    hdr.SetFlags(kEncodeLabels);
+    hdr.SetSize(0);
+    std::ostringstream bad_oss;
+    ASSERT_TRUE(hdr.Write(bad_oss, "empty_arctype"));
+
+    std::istringstream iss(bad_oss.str());
+    EXPECT_EQ(std::unique_ptr<EncodeMapper<StdArc>>(
+                  EncodeMapper<StdArc>::Read(iss, "empty_arctype")),
+              nullptr);
+    EXPECT_TRUE(iss.fail());
+    EXPECT_FALSE(iss.eof());
+  }
+}
+
+// Reads deprecated headers (clearing any prior arc type on header reuse) and
+// rejects negative deprecated sizes.
+TEST(EncodeReadTest, DeprecatedHeaderFormat) {
+  // Valid deprecated header with one triple.
+  {
+    std::ostringstream oss;
+    WriteType(oss, internal::kEncodeDeprecatedMagicNumber);
+    const uint32_t flags = kEncodeLabels | kEncodeWeights;
+    WriteType(oss, flags);
+    const int64_t size = 1;
+    WriteType(oss, size);
+    const StdArc::Label ilabel = 1;
+    const StdArc::Label olabel = 2;
+    const StdArc::Weight weight(0.5f);
+    WriteType(oss, ilabel);
+    WriteType(oss, olabel);
+    WriteType(oss, weight);
+
+    std::istringstream iss(oss.str());
+    std::unique_ptr<EncodeMapper<StdArc>> decoder(
+        EncodeMapper<StdArc>::Read(iss, "deprecated", DECODE));
+    ASSERT_NE(decoder, nullptr);
+    const StdArc decoded = (*decoder)(StdArc(1, 1, StdArc::Weight::One(), 0));
+    EXPECT_EQ(decoded.ilabel, ilabel);
+    EXPECT_EQ(decoded.olabel, olabel);
+    EXPECT_EQ(decoded.weight, weight);
+
+    // Reusing a header with a previously populated arc type must clear it.
+    EncodeTableHeader reused_hdr;
+    reused_hdr.SetArcType(LogArc::Type());
+    std::istringstream hdr_iss(oss.str());
+    ASSERT_TRUE(reused_hdr.Read(hdr_iss, "deprecated_reuse"));
+    EXPECT_TRUE(reused_hdr.ArcType().empty());
+  }
+
+  // Deprecated header with a negative size must fail in EncodeTableHeader::Read
+  // directly (not only via EncodeTable::Read's size bound).
+  {
+    std::ostringstream oss;
+    WriteType(oss, internal::kEncodeDeprecatedMagicNumber);
+    const uint32_t flags = kEncodeLabels;
+    WriteType(oss, flags);
+    const int64_t bad_size = -1;
+    WriteType(oss, bad_size);
+
+    std::istringstream iss(oss.str());
+    EncodeTableHeader hdr;
+    EXPECT_FALSE(hdr.Read(iss, "deprecated_neg_size"));
+    EXPECT_TRUE(iss.fail());
+    EXPECT_FALSE(iss.eof());
+  }
+}
+
+// Uses a full 4-byte non-matching magic number so ReadType succeeds and
+// exercises the header switch default branch rather than an EOF failure.
+TEST(EncodeReadTest, BadMagicHeaderFails) {
+  std::ostringstream oss;
+  const int32_t bad_magic = 0x12345678;
+  WriteType(oss, bad_magic);
+
+  std::istringstream iss(oss.str());
+  EncodeTableHeader hdr;
+  EXPECT_FALSE(hdr.Read(iss, "bad_magic"));
+  EXPECT_TRUE(iss.fail());
+  EXPECT_FALSE(iss.eof());
 }
 
 }  // namespace

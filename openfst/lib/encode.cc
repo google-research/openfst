@@ -19,8 +19,11 @@
 
 #include "openfst/lib/encode.h"
 
+#include <cstddef>
 #include <cstdint>
+#include <ios>
 #include <istream>
+#include <limits>
 #include <ostream>
 
 #include "absl/log/log.h"
@@ -30,13 +33,25 @@
 namespace fst {
 
 bool EncodeTableHeader::Read(std::istream& strm, absl::string_view source) {
-  int32_t magic_number;
-  ReadType(strm, &magic_number);
+  int32_t magic_number = 0;
+  if (!ReadType(strm, &magic_number)) {
+    LOG(ERROR) << "EncodeTableHeader::Read: Read failed: " << source;
+    return false;
+  }
   switch (magic_number) {
     case internal::kEncodeMagicNumber: {
       ReadType(strm, &arctype_);
       ReadType(strm, &flags_);
       ReadType(strm, &size_);
+      if (!strm) {
+        LOG(ERROR) << "EncodeTableHeader::Read: Read failed: " << source;
+        return false;
+      }
+      if (arctype_.empty()) {
+        LOG(ERROR) << "EncodeTableHeader::Read: Empty arc type: " << source;
+        strm.setstate(std::ios_base::failbit);
+        return false;
+      }
       break;
     }
     case internal::kEncodeDeprecatedMagicNumber: {
@@ -44,23 +59,28 @@ bool EncodeTableHeader::Read(std::istream& strm, absl::string_view source) {
                     "format and will soon cease to be readable. Please read "
                     "and re-write it in order to be future-proof.";
       // TODO: Deprecated.
-      uint32_t flags;
+      arctype_.clear();
+      uint32_t flags = 0;
       ReadType(strm, &flags);
       flags_ = flags;
-      int64_t size;
+      int64_t size = -1;
       ReadType(strm, &size);
-      size_ = size;
+      if (!strm || size < 0 ||
+          static_cast<uint64_t>(size) > std::numeric_limits<size_t>::max()) {
+        LOG(ERROR) << "EncodeTableHeader::Read: Read failed or invalid size ("
+                   << size << "): " << source;
+        if (!strm.fail()) strm.setstate(std::ios_base::failbit);
+        return false;
+      }
+      size_ = static_cast<size_t>(size);
       break;
     }
     default: {
       LOG(ERROR) << "EncodeTableHeader::Read: Bad encode table header: "
                  << source;
+      strm.setstate(std::ios_base::failbit);
       return false;
     }
-  }
-  if (!strm) {
-    LOG(ERROR) << "EncodeTableHeader::Read: Read failed: " << source;
-    return false;
   }
   return true;
 }
