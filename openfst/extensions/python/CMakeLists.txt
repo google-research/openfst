@@ -80,18 +80,37 @@ if(Python3_FOUND AND CYTHON_EXECUTABLE)
             absl::flags
   )
 
-  # Prepare package structure for testing
-  file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/openfst)
-  file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/openfst/__init__.py
-       "from .pywrapfst import *\n"
+  # Stage the canonical Python package hierarchy (`openfst.extensions.python`
+  # plus `openfst.pywrapfst` and top-level `pywrapfst` forwarding packages) in
+  # the build directory so CTest exercises the installed layout.
+  set(PYTHON_STAGE_DIR ${CMAKE_CURRENT_BINARY_DIR}/python_pkg)
+  file(MAKE_DIRECTORY ${PYTHON_STAGE_DIR}/openfst/extensions/python)
+  file(MAKE_DIRECTORY ${PYTHON_STAGE_DIR}/pywrapfst)
+  file(WRITE ${PYTHON_STAGE_DIR}/py.typed "")
+
+  configure_file(${PROJECT_SOURCE_DIR}/openfst/__init__.py
+                 ${PYTHON_STAGE_DIR}/openfst/__init__.py COPYONLY
+  )
+  configure_file(${PROJECT_SOURCE_DIR}/openfst/pywrapfst.py
+                 ${PYTHON_STAGE_DIR}/openfst/pywrapfst.py COPYONLY
+  )
+  configure_file(${PROJECT_SOURCE_DIR}/openfst/extensions/__init__.py
+                 ${PYTHON_STAGE_DIR}/openfst/extensions/__init__.py COPYONLY
+  )
+  configure_file(${CMAKE_CURRENT_SOURCE_DIR}/__init__.py
+                 ${PYTHON_STAGE_DIR}/openfst/extensions/python/__init__.py
+                 COPYONLY
+  )
+  file(WRITE ${PYTHON_STAGE_DIR}/pywrapfst/__init__.py
+       "from openfst.extensions.python.pywrapfst import *\n"
   )
 
   add_custom_command(
     TARGET pywrapfst
     POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:pywrapfst>
-            ${CMAKE_CURRENT_BINARY_DIR}/openfst/
-    COMMENT "Copying pywrapfst to openfst/ package directory"
+            ${PYTHON_STAGE_DIR}/openfst/extensions/python/
+    COMMENT "Copying pywrapfst to staged Python package directory"
   )
 
   # Use relative path to respect CMAKE_INSTALL_PREFIX
@@ -99,9 +118,56 @@ if(Python3_FOUND AND CYTHON_EXECUTABLE)
       lib/python${Python3_VERSION_MAJOR}.${Python3_VERSION_MINOR}/site-packages
   )
 
-  openfst_install(TARGETS pywrapfst DESTINATION ${PYTHON_INSTALL_DIR}/openfst)
-  openfst_install(FILES ${CMAKE_CURRENT_BINARY_DIR}/openfst/__init__.py
-                  DESTINATION ${PYTHON_INSTALL_DIR}/openfst
+  # Let the installed module find `libfst*` relative to its own location so
+  # `cmake --install --prefix <dir>` stays relocatable. The six `..` undo
+  # `${PYTHON_INSTALL_DIR}/openfst/extensions/python` (three components each).
+  if(OPENFST_ENABLE_INSTALL)
+    if(IS_ABSOLUTE "${CMAKE_INSTALL_LIBDIR}")
+      set(PYWRAPFST_INSTALL_RPATH "${CMAKE_INSTALL_LIBDIR}")
+    elseif(APPLE)
+      set(PYWRAPFST_INSTALL_RPATH
+          "@loader_path/../../../../../../${CMAKE_INSTALL_LIBDIR}"
+      )
+    elseif(UNIX)
+      set(PYWRAPFST_INSTALL_RPATH
+          "$ORIGIN/../../../../../../${CMAKE_INSTALL_LIBDIR}"
+      )
+    endif()
+    if(DEFINED PYWRAPFST_INSTALL_RPATH)
+      set_target_properties(
+        pywrapfst
+        PROPERTIES INSTALL_RPATH
+                   "${PYWRAPFST_INSTALL_RPATH}"
+                   INSTALL_RPATH_USE_LINK_PATH
+                   TRUE
+      )
+    endif()
+  endif()
+
+  openfst_install(
+    FILES ${PYTHON_STAGE_DIR}/openfst/__init__.py
+          ${PYTHON_STAGE_DIR}/openfst/pywrapfst.py ${PYTHON_STAGE_DIR}/py.typed
+    DESTINATION ${PYTHON_INSTALL_DIR}/openfst
+  )
+  openfst_install(FILES ${PYTHON_STAGE_DIR}/openfst/extensions/__init__.py
+                  DESTINATION ${PYTHON_INSTALL_DIR}/openfst/extensions
+  )
+  openfst_install(TARGETS pywrapfst
+                  DESTINATION ${PYTHON_INSTALL_DIR}/openfst/extensions/python
+  )
+  openfst_install(
+    FILES ${PYTHON_STAGE_DIR}/openfst/extensions/python/__init__.py
+          ${PYTHON_STAGE_DIR}/py.typed
+          ${CMAKE_CURRENT_SOURCE_DIR}/pywrapfst.pyi
+          ${CMAKE_CURRENT_SOURCE_DIR}/cios.pxd
+          ${CMAKE_CURRENT_SOURCE_DIR}/cmemory.pxd
+          ${CMAKE_CURRENT_SOURCE_DIR}/cpywrapfst.pxd
+          ${CMAKE_CURRENT_SOURCE_DIR}/pywrapfst.pxd
+    DESTINATION ${PYTHON_INSTALL_DIR}/openfst/extensions/python
+  )
+  openfst_install(FILES ${PYTHON_STAGE_DIR}/pywrapfst/__init__.py
+                        ${PYTHON_STAGE_DIR}/py.typed
+                  DESTINATION ${PYTHON_INSTALL_DIR}/pywrapfst
   )
 
   if(OPENFST_BUILD_TESTS)
@@ -132,7 +198,7 @@ if(Python3_FOUND AND CYTHON_EXECUTABLE)
     endif()
 
     set(TEST_ENV_MODS
-        "PYTHONPATH=path_list_prepend:${CMAKE_CURRENT_BINARY_DIR}"
+        "PYTHONPATH=path_list_prepend:${PYTHON_STAGE_DIR}"
         "${ENV_VAR_NAME}=path_list_prepend:$<TARGET_FILE_DIR:fstfar>"
         "${ENV_VAR_NAME}=path_list_prepend:$<TARGET_FILE_DIR:fstfarscript>"
         "${ENV_VAR_NAME}=path_list_prepend:$<TARGET_FILE_DIR:fstscript>"
