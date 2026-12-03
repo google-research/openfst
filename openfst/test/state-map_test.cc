@@ -92,12 +92,43 @@ TEST_F(StateMapTest, ArcSumTest) {
   }
 }
 
-TEST_F(StateMapTest, ArcUniqueTest) {
-  ArcSumMapper<Arc> mapper(*b1_);
-  VectorFst<Arc> b1(*b1_);
-  StateMap(&b1, mapper);
+// Verifies delayed StateMapFst with ArcUniqueMapper deduplicates identical
+// arcs.
+TEST_F(StateMapTest, ArcUniqueOnTheFly) {
+  ArcUniqueMapper<Arc> mapper(*b1_);
+  StateMapFst<Arc, Arc, ArcUniqueMapper<Arc>> b1fst(*b1_, mapper);
+  EXPECT_TRUE(Verify(b1fst));
+  EXPECT_TRUE(Equal(b1fst, *b2_));
+}
+
+// Verifies constructive StateMap with ArcUniqueMapper deduplicates identical
+// arcs.
+TEST_F(StateMapTest, ArcUniqueConstructive) {
+  ArcUniqueMapper<Arc> mapper(*b1_);
+  VectorFst<Arc> b1;
+  StateMap(*b1_, &b1, mapper);
   EXPECT_TRUE(Verify(b1));
   EXPECT_TRUE(Equal(b1, *b2_));
+}
+
+// Verifies destructive StateMap with ArcUniqueMapper deduplicates identical
+// arcs.
+TEST_F(StateMapTest, ArcUniqueDestructive) {
+  VectorFst<Arc> b1(*b1_);
+  StateMap(&b1, ArcUniqueMapper<Arc>(b1));
+  EXPECT_TRUE(Verify(b1));
+  EXPECT_TRUE(Equal(b1, *b2_));
+}
+
+// Verifies ArcUniqueMapper preserves distinct-weight parallel arcs rather than
+// summing them.
+TEST_F(StateMapTest, ArcUniquePreservesDistinctWeights) {
+  VectorFst<Arc> a1(*a1_);
+  StateMap(&a1, ArcUniqueMapper<Arc>(a1));
+  EXPECT_TRUE(Verify(a1));
+  EXPECT_EQ(a1.NumArcs(0), 3);
+  EXPECT_EQ(a1.NumArcs(1), 3);
+  EXPECT_FALSE(Equal(a1, *a2_));
 }
 
 }  // namespace
