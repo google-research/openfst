@@ -143,13 +143,10 @@ foreach(TEST_NAME ${TESTS})
     set(TEST_MAIN_LIB GTest::gtest)
   endif()
 
+  fst_link_always(${TEST_NAME} fst fstscript)
   target_link_libraries(
     ${TEST_NAME}
-    PRIVATE ${OPENFST_ALWAYS_LINK_START}
-            fst
-            fstscript
-            ${OPENFST_ALWAYS_LINK_END}
-            ${TEST_MAIN_LIB}
+    PRIVATE ${TEST_MAIN_LIB}
             GTest::gmock
             absl::flags
             absl::flags_parse

@@ -68,17 +68,15 @@ if(OPENFST_ENABLE_BIN)
 
   # It depends on fstconvert-main which is in openfst/bin. Force-link the
   # special FST libraries and fst so their FST type registrations are retained.
-  target_link_libraries(
+  fst_link_always(
     fstspecial
-    PRIVATE ${OPENFST_ALWAYS_LINK_START}
-            fstphi-fst
-            fstrho-fst
-            fstsigma-fst
-            fst
-            ${OPENFST_ALWAYS_LINK_END}
-            fstconvert-main
-            absl::flags
-            absl::log
+    fstphi-fst
+    fstrho-fst
+    fstsigma-fst
+    fst
+  )
+  target_link_libraries(fstspecial PRIVATE fstconvert-main absl::flags
+                                           absl::log
   )
 
   openfst_install(TARGETS fstspecial RUNTIME DESTINATION
@@ -116,15 +114,9 @@ if(OPENFST_BUILD_TESTS)
       CROSSCOMPILING_EMULATOR
         "${PROJECT_SOURCE_DIR}/scripts/run_with_test_tmpdir.sh"
   )
-  target_link_libraries(
-    phi-fst_test
-    PRIVATE ${OPENFST_ALWAYS_LINK_START}
-            fstphi-fst
-            fst
-            ${OPENFST_ALWAYS_LINK_END}
-            test_main
-            absl::flags
-            absl::flags_reflection
+  fst_link_always(phi-fst_test fstphi-fst fst)
+  target_link_libraries(phi-fst_test PRIVATE test_main absl::flags
+                                             absl::flags_reflection
   )
   gtest_discover_tests(
     phi-fst_test
@@ -138,15 +130,9 @@ if(OPENFST_BUILD_TESTS)
       CROSSCOMPILING_EMULATOR
         "${PROJECT_SOURCE_DIR}/scripts/run_with_test_tmpdir.sh"
   )
-  target_link_libraries(
-    rho-fst_test
-    PRIVATE ${OPENFST_ALWAYS_LINK_START}
-            fstrho-fst
-            fst
-            ${OPENFST_ALWAYS_LINK_END}
-            test_main
-            absl::flags
-            absl::flags_reflection
+  fst_link_always(rho-fst_test fstrho-fst fst)
+  target_link_libraries(rho-fst_test PRIVATE test_main absl::flags
+                                             absl::flags_reflection
   )
   gtest_discover_tests(
     rho-fst_test
@@ -160,15 +146,9 @@ if(OPENFST_BUILD_TESTS)
       CROSSCOMPILING_EMULATOR
         "${PROJECT_SOURCE_DIR}/scripts/run_with_test_tmpdir.sh"
   )
-  target_link_libraries(
-    sigma-fst_test
-    PRIVATE ${OPENFST_ALWAYS_LINK_START}
-            fstsigma-fst
-            fst
-            ${OPENFST_ALWAYS_LINK_END}
-            test_main
-            absl::flags
-            absl::flags_reflection
+  fst_link_always(sigma-fst_test fstsigma-fst fst)
+  target_link_libraries(sigma-fst_test PRIVATE test_main absl::flags
+                                               absl::flags_reflection
   )
   gtest_discover_tests(
     sigma-fst_test

@@ -68,23 +68,16 @@ if(OPENFST_ENABLE_BIN)
   add_executable(fstcompress fstcompress.cc)
   # Force-link fst so static builds retain the FST type registrations in
   # fst-types.cc.
-  target_link_libraries(
-    fstcompress
-    PRIVATE ${OPENFST_ALWAYS_LINK_START}
-            fst
-            ${OPENFST_ALWAYS_LINK_END}
-            fstcompress-main
-  )
+  fst_link_always(fstcompress fst)
+  target_link_libraries(fstcompress PRIVATE fstcompress-main)
 
   add_executable(fstrandmod fstrandmod.cc)
   # Force-link fst so static builds retain the FST type registrations in
   # fst-types.cc.
+  fst_link_always(fstrandmod fst)
   target_link_libraries(
     fstrandmod
-    PRIVATE ${OPENFST_ALWAYS_LINK_START}
-            fst
-            ${OPENFST_ALWAYS_LINK_END}
-            absl::flags
+    PRIVATE absl::flags
             absl::flags_parse
             absl::flags_usage
             absl::log
@@ -94,14 +87,9 @@ if(OPENFST_ENABLE_BIN)
   add_executable(fstquantize fstquantize.cc)
   # Force-link fst so static builds retain the FST type registrations in
   # fst-types.cc.
-  target_link_libraries(
-    fstquantize
-    PRIVATE ${OPENFST_ALWAYS_LINK_START}
-            fst
-            ${OPENFST_ALWAYS_LINK_END}
-            fstquantize_weights
-            absl::flags
-            absl::log
+  fst_link_always(fstquantize fst)
+  target_link_libraries(fstquantize PRIVATE fstquantize_weights absl::flags
+                                            absl::log
   )
 
   openfst_install(TARGETS fstcompress fstrandmod fstquantize
@@ -143,12 +131,10 @@ if(OPENFST_BUILD_TESTS)
       CROSSCOMPILING_EMULATOR
         "${PROJECT_SOURCE_DIR}/scripts/run_with_test_tmpdir.sh"
   )
+  fst_link_always(compress_test fst)
   target_link_libraries(
     compress_test
-    PRIVATE ${OPENFST_ALWAYS_LINK_START}
-            fst
-            ${OPENFST_ALWAYS_LINK_END}
-            fstcompress_compress
+    PRIVATE fstcompress_compress
             test_main
             absl::flags
             absl::log
@@ -165,12 +151,10 @@ if(OPENFST_BUILD_TESTS)
       CROSSCOMPILING_EMULATOR
         "${PROJECT_SOURCE_DIR}/scripts/run_with_test_tmpdir.sh"
   )
+  fst_link_always(randmod_test fst)
   target_link_libraries(
     randmod_test
-    PRIVATE ${OPENFST_ALWAYS_LINK_START}
-            fst
-            ${OPENFST_ALWAYS_LINK_END}
-            fstcompress_compress
+    PRIVATE fstcompress_compress
             test_main
             absl::flags
             absl::log
@@ -188,12 +172,10 @@ if(OPENFST_BUILD_TESTS)
       CROSSCOMPILING_EMULATOR
         "${PROJECT_SOURCE_DIR}/scripts/run_with_test_tmpdir.sh"
   )
+  fst_link_always(quantize_weights_test fst)
   target_link_libraries(
     quantize_weights_test
-    PRIVATE ${OPENFST_ALWAYS_LINK_START}
-            fst
-            ${OPENFST_ALWAYS_LINK_END}
-            fstquantize_weights
+    PRIVATE fstquantize_weights
             test_main
             absl::flags
             absl::log

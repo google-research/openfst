@@ -47,3 +47,57 @@ function(fst_add_library TARGET_NAME)
     add_library(openfst::${EXPORT_NAME} ALIAS ${TARGET_NAME})
   endif()
 endfunction()
+
+# Links `TARGET` against one or more OpenFst libraries with whole-archive /
+# no-as-needed semantics so self-registering FST types (e.g. `fst-types.cc`,
+# `fstphi-fst`, `fstlinear_*`) are retained by the linker even when no symbols
+# from those libraries are explicitly referenced at compile time.
+#
+# TODO: Around 2027-05-01, when the CMake minimum version can be bumped
+# to 3.24 (per
+# https://github.com/google/oss-policies-info/blob/main/foundational-cxx-support-matrix.md),
+# drop the CMake < 3.24 static fallbacks below and use
+# `$<LINK_LIBRARY:WHOLE_ARCHIVE,...>` unconditionally for static builds.
+function(fst_link_always TARGET)
+  if(NOT ARGN)
+    return()
+  endif()
+  if(BUILD_SHARED_LIBS)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+      target_link_libraries(${TARGET} PRIVATE -Wl,--no-as-needed ${ARGN}
+                                              -Wl,--as-needed
+      )
+    else()
+      target_link_libraries(${TARGET} PRIVATE ${ARGN})
+    endif()
+  elseif(CMAKE_VERSION VERSION_GREATER_EQUAL "3.24"
+         AND (CMAKE_CXX_LINK_LIBRARY_USING_WHOLE_ARCHIVE_SUPPORTED
+              OR CMAKE_LINK_LIBRARY_USING_WHOLE_ARCHIVE_SUPPORTED)
+  )
+    list(
+      JOIN
+      ARGN
+      ","
+      _whole_archive_libs
+    )
+    target_link_libraries(
+      ${TARGET} PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,${_whole_archive_libs}>"
+    )
+  elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_libraries(${TARGET} PRIVATE -Wl,--whole-archive ${ARGN}
+                                            -Wl,--no-whole-archive
+    )
+  elseif(APPLE)
+    # Apple ld64 has no paired `--whole-archive`/`--no-whole-archive`; each
+    # archive requires its own `-force_load` while still listing `${LIB}` so
+    # CMake preserves build order and transitive PUBLIC dependencies.
+    foreach(LIB IN LISTS ARGN)
+      target_link_libraries(${TARGET}
+                            PRIVATE "-Wl,-force_load,$<TARGET_FILE:${LIB}>"
+                                    ${LIB}
+      )
+    endforeach()
+  else()
+    target_link_libraries(${TARGET} PRIVATE ${ARGN})
+  endif()
+endfunction()

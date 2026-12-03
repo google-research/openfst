@@ -54,13 +54,8 @@ if(OPENFST_ENABLE_BIN)
   add_executable(fstlinear fstlinear.cc)
   # Force-link fst so static builds retain the FST type registrations in
   # fst-types.cc.
-  target_link_libraries(
-    fstlinear
-    PRIVATE ${OPENFST_ALWAYS_LINK_START}
-            fst
-            ${OPENFST_ALWAYS_LINK_END}
-            fstlinear-main
-  )
+  fst_link_always(fstlinear fst)
+  target_link_libraries(fstlinear PRIVATE fstlinear-main)
 
   add_library(fstloglinearapply-main STATIC fstloglinearapply-main.cc)
   target_link_libraries(fstloglinearapply-main PUBLIC fst absl::flags absl::log)
@@ -69,15 +64,13 @@ if(OPENFST_ENABLE_BIN)
 
   # Force-link the linear tagger/classifier FST libraries and fst so their FST
   # type registrations are retained when reading models with Fst::Read.
-  target_link_libraries(
+  fst_link_always(
     fstloglinearapply
-    PRIVATE ${OPENFST_ALWAYS_LINK_START}
-            fstlinear_tagger_fst
-            fstlinear_classifier_fst
-            fst
-            ${OPENFST_ALWAYS_LINK_END}
-            fstloglinearapply-main
+    fstlinear_tagger_fst
+    fstlinear_classifier_fst
+    fst
   )
+  target_link_libraries(fstloglinearapply PRIVATE fstloglinearapply-main)
 
   openfst_install(TARGETS fstlinear fstloglinearapply
                   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
@@ -114,12 +107,10 @@ if(OPENFST_BUILD_TESTS)
       CROSSCOMPILING_EMULATOR
         "${PROJECT_SOURCE_DIR}/scripts/run_with_test_tmpdir.sh"
   )
+  fst_link_always(linear-fst-data_test fst)
   target_link_libraries(
     linear-fst-data_test
-    PRIVATE ${OPENFST_ALWAYS_LINK_START}
-            fst
-            ${OPENFST_ALWAYS_LINK_END}
-            test_main
+    PRIVATE test_main
             absl::flags
             absl::flags_reflection
             absl::log
@@ -136,15 +127,13 @@ if(OPENFST_BUILD_TESTS)
       CROSSCOMPILING_EMULATOR
         "${PROJECT_SOURCE_DIR}/scripts/run_with_test_tmpdir.sh"
   )
-  target_link_libraries(
+  fst_link_always(
     linear-fst_test
-    PRIVATE ${OPENFST_ALWAYS_LINK_START}
-            fstlinear_tagger_fst
-            fstlinear_classifier_fst
-            fst
-            ${OPENFST_ALWAYS_LINK_END}
-            test_main
+    fstlinear_tagger_fst
+    fstlinear_classifier_fst
+    fst
   )
+  target_link_libraries(linear-fst_test PRIVATE test_main)
   gtest_discover_tests(
     linear-fst_test
     WORKING_DIRECTORY "${PROJECT_BINARY_DIR}"
@@ -157,13 +146,8 @@ if(OPENFST_BUILD_TESTS)
       CROSSCOMPILING_EMULATOR
         "${PROJECT_SOURCE_DIR}/scripts/run_with_test_tmpdir.sh"
   )
-  target_link_libraries(
-    loglinear_apply_test
-    PRIVATE ${OPENFST_ALWAYS_LINK_START}
-            fst
-            ${OPENFST_ALWAYS_LINK_END}
-            test_main
-  )
+  fst_link_always(loglinear_apply_test fst)
+  target_link_libraries(loglinear_apply_test PRIVATE test_main)
   gtest_discover_tests(
     loglinear_apply_test
     WORKING_DIRECTORY "${PROJECT_BINARY_DIR}"
@@ -176,14 +160,9 @@ if(OPENFST_BUILD_TESTS)
       CROSSCOMPILING_EMULATOR
         "${PROJECT_SOURCE_DIR}/scripts/run_with_test_tmpdir.sh"
   )
-  target_link_libraries(
-    trie_test
-    PRIVATE ${OPENFST_ALWAYS_LINK_START}
-            fst
-            ${OPENFST_ALWAYS_LINK_END}
-            test_main
-            absl::strings
-            absl::flat_hash_map
+  fst_link_always(trie_test fst)
+  target_link_libraries(trie_test PRIVATE test_main absl::strings
+                                          absl::flat_hash_map
   )
   gtest_discover_tests(
     trie_test

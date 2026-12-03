@@ -44,13 +44,8 @@ if(OPENFST_ENABLE_BIN)
 
     # Force-link fst so static builds retain the FST type registrations in
     # fst-types.cc.
-    target_link_libraries(
-      ${BIN}
-      PRIVATE ${OPENFST_ALWAYS_LINK_START}
-              fst
-              ${OPENFST_ALWAYS_LINK_END}
-              ${BIN}-main
-    )
+    fst_link_always(${BIN} fst)
+    target_link_libraries(${BIN} PRIVATE ${BIN}-main)
 
     openfst_install(TARGETS ${BIN} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
@@ -104,12 +99,10 @@ if(OPENFST_BUILD_TESTS)
       mpdt_${TEST_NAME} PRIVATE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
                                 $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
     )
+    fst_link_always(mpdt_${TEST_NAME} fst)
     target_link_libraries(
       mpdt_${TEST_NAME}
-      PRIVATE ${OPENFST_ALWAYS_LINK_START}
-              fst
-              ${OPENFST_ALWAYS_LINK_END}
-              test_main
+      PRIVATE test_main
               GTest::gtest
               GTest::gmock
               absl::flags

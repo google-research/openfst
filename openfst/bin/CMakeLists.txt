@@ -73,14 +73,8 @@ foreach(TOOL_NAME ${BINARIES})
   # TODO: Split fst-types.cc out of fst so only the registration
   # library needs to be force-linked.
   add_executable(${TOOL_NAME} ${TOOL_NAME}.cc)
-  target_link_libraries(
-    ${TOOL_NAME}
-    PRIVATE ${OPENFST_ALWAYS_LINK_START}
-            fst
-            ${OPENFST_ALWAYS_LINK_END}
-            ${TOOL_NAME}-main
-            absl::flags
-  )
+  fst_link_always(${TOOL_NAME} fst)
+  target_link_libraries(${TOOL_NAME} PRIVATE ${TOOL_NAME}-main absl::flags)
 
   openfst_install(TARGETS ${TOOL_NAME} RUNTIME DESTINATION
                                                ${CMAKE_INSTALL_BINDIR}

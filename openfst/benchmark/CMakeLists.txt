@@ -58,12 +58,10 @@ foreach(BENCHMARK_SRC ${BENCHMARKS})
   #
   # TODO: Split fst-types.cc out of fst so only the registration
   # library needs to be force-linked.
+  fst_link_always(${BENCHMARK_TARGET} fst)
   target_link_libraries(
     ${BENCHMARK_TARGET}
-    PRIVATE ${OPENFST_ALWAYS_LINK_START}
-            fst
-            ${OPENFST_ALWAYS_LINK_END}
-            benchmark::benchmark
+    PRIVATE benchmark::benchmark
             GTest::gtest
             absl::flags
             absl::flags_usage

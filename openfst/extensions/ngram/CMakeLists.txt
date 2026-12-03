@@ -80,13 +80,10 @@ if(OPENFST_BUILD_TESTS)
       ${TEST_NAME} PRIVATE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
                            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
     )
+    fst_link_always(${TEST_NAME} fstngram fst)
     target_link_libraries(
       ${TEST_NAME}
-      PRIVATE ${OPENFST_ALWAYS_LINK_START}
-              fstngram
-              fst
-              ${OPENFST_ALWAYS_LINK_END}
-              test_main
+      PRIVATE test_main
               GTest::gtest
               GTest::gmock
               absl::flags
