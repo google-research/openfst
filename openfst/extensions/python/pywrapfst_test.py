@@ -147,6 +147,8 @@ class PywrapFstTest(parameterized.TestCase):
     """Tests FST copy operation."""
     f1 = self.f.copy()
     f2 = self.f.copy()
+    self.assertIsInstance(f1, fst.MutableFst)
+    self.assertIsInstance(f2, fst.MutableFst)
     # Both copies are acyclic...
     self.assertEqual(f1.properties(fst.ACYCLIC, True), fst.ACYCLIC)
     self.assertEqual(f2.properties(fst.ACYCLIC, True), fst.ACYCLIC)
@@ -155,6 +157,27 @@ class PywrapFstTest(parameterized.TestCase):
     f2.closure()
     self.assertEqual(f1.properties(fst.ACYCLIC, True), fst.ACYCLIC)
     self.assertEqual(f2.properties(fst.CYCLIC, True), fst.CYCLIC)
+
+    # Direct Fst.copy() dispatch on a MutableFst (e.g., via
+    # `super(MutableFst, self).copy()` in subclasses) preserves mutability
+    # without recursing into subclass overrides.
+    class _SubMutableFst(fst.VectorFst):
+
+      def copy(self):
+        return super(fst.MutableFst, self).copy()
+
+    sub = _SubMutableFst()
+    sub.add_state()
+    sub_copy = sub.copy()
+    self.assertIsInstance(sub_copy, fst.MutableFst)
+    self.assertEqual(sub_copy.num_states(), 1)
+    sub_copy.add_state()
+    self.assertEqual(sub.num_states(), 1)
+    # Copying an immutable FST returns an immutable Fst.
+    const = fst.Fst.read(self.fst_testdir / "fst-file/const1.fst")
+    const_copy = const.copy()
+    self.assertIs(type(const_copy), fst.Fst)
+    self.assertTrue(fst.equal(const, const_copy))
     # Attempts to copy an errorful FST should itself produce an error.
     f1.set_properties(fst.ERROR, fst.ERROR)
     with self.assertRaises(fst.FstOpError):
@@ -649,6 +672,70 @@ class PywrapFstTest(parameterized.TestCase):
     self.assertEqual(reader.far_type(), "stlist")
     for k, f in reader:
       self.assertTrue(fst.equal(pairs[k], f))
+
+  def testFarGetFstMutability(self):
+    f1 = fst.MutableFst.read(self.far_testdir / "test1-01.fst")
+    f2 = fst.MutableFst.read(self.far_testdir / "test1-02.fst")
+    const_f1 = fst.convert(f1, "const")
+    far_path = pathlib.Path(self.tempdir) / "mutability.far"
+    writer = fst.FarWriter.create(
+        far_path, arc_type=f1.arc_type(), far_type="sttable"
+    )
+    writer.add("1_const", const_f1)
+    writer.add("2_vector", f2)
+    del writer
+
+    reader = fst.FarReader.open(far_path)
+    self.assertFalse(reader.done())
+    self.assertEqual(reader.get_key(), "1_const")
+    const_entry = reader.get_fst()
+    self.assertIs(type(const_entry), fst.Fst)
+    self.assertTrue(fst.equal(const_entry, f1))
+
+    reader.next()
+    self.assertFalse(reader.done())
+    self.assertEqual(reader.get_key(), "2_vector")
+    mutable_entry = reader.get_fst()
+    self.assertIsInstance(mutable_entry, fst.MutableFst)
+    self.assertTrue(fst.equal(mutable_entry, f2))
+    orig_num_states = mutable_entry.num_states()
+    mutable_entry.add_state()
+    self.assertEqual(mutable_entry.num_states(), orig_num_states + 1)
+    self.assertTrue(fst.equal(reader.get_fst(), f2))
+
+    # Advancing past the last entry raises FstOpError instead of returning a
+    # stale copy of the previous entry.
+    reader.next()
+    self.assertTrue(reader.done())
+    with self.assertRaisesRegex(fst.FstOpError, "exhausted FarReader"):
+      unused_fst = reader.get_fst()
+
+    # Reading from an empty FAR raises FstOpError instead of crashing.
+    empty_path = pathlib.Path(self.tempdir) / "empty.far"
+    empty_writer = fst.FarWriter.create(
+        empty_path, arc_type=f1.arc_type(), far_type="sttable"
+    )
+    del empty_writer
+    empty_reader = fst.FarReader.open(empty_path)
+    self.assertTrue(empty_reader.done())
+    with self.assertRaisesRegex(fst.FstOpError, "exhausted FarReader"):
+      unused_fst = empty_reader.get_fst()
+
+    # Reading from an errored FAR raises FstOpError reporting read failure.
+    stlist_path = pathlib.Path(self.tempdir) / "errored.far"
+    stlist_writer = fst.FarWriter.create(
+        stlist_path, arc_type=f1.arc_type(), far_type="stlist"
+    )
+    stlist_writer.add("1_vector", f2)
+    del stlist_writer
+    stlist_reader = fst.FarReader.open(stlist_path)
+    self.assertFalse(stlist_reader.done())
+    stlist_reader.reset()
+    self.assertTrue(stlist_reader.error())
+    with self.assertRaisesRegex(
+        fst.FstOpError, "Failed to read FST from FarReader"
+    ):
+      unused_fst = stlist_reader.get_fst()
 
   # Tests core FST operations.
 

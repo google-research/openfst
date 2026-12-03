@@ -340,6 +340,11 @@ class FstClass : public FstClassBase {
     return *this;
   }
 
+  // Returns a polymorphic copy preserving the dynamic FstClass subtype.
+  virtual std::unique_ptr<FstClass> Copy() const {
+    return std::make_unique<FstClass>(*this);
+  }
+
   WeightClass Final(int64_t s) const final {
     return impl_ ? impl_->Final(s) : WeightClass();
   }
@@ -483,6 +488,10 @@ class MutableFstClass : public FstClass {
     return GetImpl()->AddArc(s, ac);
   }
 
+  std::unique_ptr<FstClass> Copy() const override {
+    return std::make_unique<MutableFstClass>(*this);
+  }
+
   int64_t AddState() { return GetImpl() ? GetImpl()->AddState() : kNoStateId; }
 
   void AddStates(size_t n) {
@@ -624,6 +633,10 @@ class VectorFstClass : public MutableFstClass {
   explicit VectorFstClass(const FstClass& other);
 
   explicit VectorFstClass(absl::string_view arc_type);
+
+  std::unique_ptr<FstClass> Copy() const override {
+    return std::make_unique<VectorFstClass>(*this);
+  }
 
   static absl_nullable std::unique_ptr<VectorFstClass> Read(
       const std::string& source);

@@ -361,6 +361,8 @@ cdef extern from "openfst/script/fstscript.h" namespace "fst::script" \
 
     FstClass(const FstClass &)
 
+    unique_ptr[FstClass] Copy()
+
     @staticmethod
     unique_ptr[FstClass] Read(const string &)
 

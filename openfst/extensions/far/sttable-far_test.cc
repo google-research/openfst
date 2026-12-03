@@ -35,9 +35,12 @@
 #include "openfst/extensions/far/sttable-far-writer.h"
 #include "openfst/extensions/far/sttable.h"
 #include "openfst/lib/arc.h"
+#include "openfst/lib/const-fst.h"
 #include "openfst/lib/equal.h"
 #include "openfst/lib/fst.h"
 #include "openfst/lib/util.h"
+#include "openfst/lib/vector-fst.h"
+#include "openfst/script/fst-class.h"
 #include "openfst/compat/status_matchers.h"
 
 using ::testing::IsNull;
@@ -336,6 +339,61 @@ TEST_F(FarTest, STTableFindUnreadableEntry) {
   EXPECT_FALSE(reader->Find("2"));
   EXPECT_TRUE(reader->Error());
   EXPECT_TRUE(reader->Done());
+}
+
+// Checks that `FarReaderClass::GetFstClass()` wraps mutable FST entries in
+// `MutableFstClass`, immutable entries in base `FstClass`, and returns null on
+// an empty archive.
+TEST_F(FarTest, FarReaderClassGetFstClassDynamicType) {
+  const std::string far_path =
+      JoinPath(::testing::TempDir(), "dynamic_type.far");
+  const VectorFst<LogArc> vfst(*fst1_);
+  const ConstFst<LogArc> cfst(*fst2_);
+  {
+    std::unique_ptr<STTableFarWriter<LogArc>> writer(
+        STTableFarWriter<LogArc>::Create(far_path));
+    ASSERT_NE(writer, nullptr);
+    writer->Add("1_const", cfst);
+    writer->Add("2_vector", vfst);
+  }
+
+  std::unique_ptr<script::FarReaderClass> reader =
+      script::FarReaderClass::Open(far_path);
+  ASSERT_NE(reader, nullptr);
+  ASSERT_FALSE(reader->Done());
+  EXPECT_EQ(reader->GetKey(), "1_const");
+  const script::FstClass* const_entry = reader->GetFstClass();
+  ASSERT_NE(const_entry, nullptr);
+  EXPECT_EQ(dynamic_cast<const script::MutableFstClass*>(const_entry), nullptr);
+
+  reader->Next();
+  ASSERT_FALSE(reader->Done());
+  EXPECT_EQ(reader->GetKey(), "2_vector");
+  const script::FstClass* mutable_entry = reader->GetFstClass();
+  ASSERT_NE(mutable_entry, nullptr);
+  EXPECT_NE(dynamic_cast<const script::MutableFstClass*>(mutable_entry),
+            nullptr);
+
+  // Advancing past the last entry leaves the reader Done(); GetFstClass() must
+  // return null rather than the previous entry.
+  reader->Next();
+  ASSERT_TRUE(reader->Done());
+  EXPECT_THAT(reader->GetFstClass(), IsNull());
+
+  // An empty FAR has no current entry; GetFstClass() should return null rather
+  // than dereferencing null.
+  const std::string empty_path =
+      JoinPath(::testing::TempDir(), "empty_class.far");
+  {
+    std::unique_ptr<STTableFarWriter<LogArc>> writer(
+        STTableFarWriter<LogArc>::Create(empty_path));
+    ASSERT_NE(writer, nullptr);
+  }
+  std::unique_ptr<script::FarReaderClass> empty_reader =
+      script::FarReaderClass::Open(empty_path);
+  ASSERT_NE(empty_reader, nullptr);
+  ASSERT_TRUE(empty_reader->Done());
+  EXPECT_THAT(empty_reader->GetFstClass(), IsNull());
 }
 
 }  // namespace

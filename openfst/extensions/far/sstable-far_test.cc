@@ -283,6 +283,7 @@ TEST_F(FarTest, SSTableEmptyFarClass) {
   ASSERT_FALSE(reader->Error());
   ASSERT_FALSE(reader->Find("foo"));
   ASSERT_TRUE(reader->Done());
+  EXPECT_THAT(reader->GetFstClass(), IsNull());
 
   // Nothing changes after Reset().
   reader->Reset();

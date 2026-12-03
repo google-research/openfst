@@ -34,6 +34,7 @@
 #include "openfst/extensions/far/far-type.h"
 #include "openfst/extensions/far/far-writer.h"
 #include "openfst/extensions/far/far.h"
+#include "openfst/lib/fst.h"
 #include "openfst/lib/util.h"
 #include "openfst/script/arg-packs.h"
 #include "openfst/script/fst-class.h"
@@ -51,7 +52,7 @@ class FarReaderImplBase {
   virtual bool Done() const = 0;
   virtual bool Error() const = 0;
   virtual const std::string& GetKey() const = 0;
-  virtual const FstClass* GetFstClass() const = 0;
+  virtual const FstClass* absl_nullable GetFstClass() const = 0;
   virtual bool Find(const std::string& key) = 0;
   virtual void Next() = 0;
   virtual void Reset() = 0;
@@ -77,8 +78,11 @@ class FarReaderClassImpl : public FarReaderImplBase {
 
   bool Find(const std::string& key) final { return reader_->Find(key); }
 
-  const FstClass* GetFstClass() const final {
-    fstc_ = std::make_unique<FstClass>(*reader_->GetFst());
+  const FstClass* absl_nullable GetFstClass() const final {
+    if (reader_->Done()) return nullptr;
+    const Fst<Arc>* fst = reader_->GetFst();
+    fstc_ =
+        fst ? internal::WrapFstClass(absl::WrapUnique(fst->Copy())) : nullptr;
     return fstc_.get();
   }
 
@@ -117,7 +121,11 @@ class FarReaderClass {
 
   bool Find(const std::string& key) { return impl_->Find(key); }
 
-  const FstClass* GetFstClass() const { return impl_->GetFstClass(); }
+  // Returns the current FST wrapped in an FstClass (a MutableFstClass if the
+  // underlying FST is mutable), or nullptr if Done() or on read error.
+  const FstClass* absl_nullable GetFstClass() const {
+    return impl_->GetFstClass();
+  }
 
   const std::string& GetKey() const { return impl_->GetKey(); }
 

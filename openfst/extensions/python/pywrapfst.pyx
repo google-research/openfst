@@ -1801,7 +1801,7 @@ cdef class Fst:
 
     Makes a copy of the FST.
     """
-    return _init_XFst(new fst.FstClass(deref(self._fst)))
+    return _init_XFst(self._fst.get().Copy().release())
 
   cpdef void draw(self,
                   source,
@@ -4934,10 +4934,17 @@ cdef class FarReader:
     Returns:
       A copy of the FST at the current position.
     """
+    cdef const_FstClass_ptr _bfst
     cdef unique_ptr[fst.FstClass] _tfst
     with nogil:
-      _tfst.reset(new fst.FstClass(deref(self._reader.get().GetFstClass())))
-    return _init_XFst(_tfst.release())
+      _bfst = self._reader.get().GetFstClass()
+      if _bfst != NULL:
+        _tfst = _bfst.Copy()
+    if _tfst.get() != NULL:
+      return _init_XFst(_tfst.release())
+    if self._reader.get().Error():
+      raise FstOpError("Failed to read FST from FarReader")
+    raise FstOpError("Can't get FST from an exhausted FarReader")
 
   cpdef string get_key(self):
     """

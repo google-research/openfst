@@ -21,6 +21,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
+#include <ios>
 #include <istream>
 #include <limits>
 #include <memory>
@@ -158,6 +159,51 @@ TEST_F(ClassTest, MutableFstClassCopy) {
   MutableFstClass f(vfst);
   MutableFstClass c(f);
   ASSERT_TRUE(Equal(f, c));
+}
+
+// Tests that FstClass::Copy() preserves the dynamic subtype across FstClass,
+// MutableFstClass, and VectorFstClass without slicing.
+TEST_F(ClassTest, PolymorphicFstClassCopy) {
+  StdVectorFst vfst;
+  const auto s0 = vfst.AddState();
+  vfst.SetStart(s0);
+  vfst.SetFinal(s0, StdArc::Weight::One());
+
+  const StdConstFst cfst(vfst);
+  const FstClass base_fst(cfst);
+  const std::unique_ptr<FstClass> base_copy = base_fst.Copy();
+  ASSERT_NE(base_copy, nullptr);
+  EXPECT_EQ(dynamic_cast<const MutableFstClass*>(base_copy.get()), nullptr);
+  EXPECT_TRUE(Equal(base_fst, *base_copy));
+
+  const MutableFstClass mutable_fst(vfst);
+  const FstClass& mutable_ref = mutable_fst;
+  const std::unique_ptr<FstClass> mutable_copy = mutable_ref.Copy();
+  ASSERT_NE(mutable_copy, nullptr);
+  auto* mutable_copy_ptr = dynamic_cast<MutableFstClass*>(mutable_copy.get());
+  ASSERT_NE(mutable_copy_ptr, nullptr);
+  EXPECT_EQ(dynamic_cast<VectorFstClass*>(mutable_copy.get()), nullptr);
+  EXPECT_TRUE(Equal(mutable_fst, *mutable_copy));
+  mutable_copy_ptr->AddState();
+  EXPECT_EQ(mutable_fst.NumStates(), 1);
+  EXPECT_EQ(mutable_copy_ptr->NumStates(), 2);
+
+  const VectorFstClass vector_fst(vfst);
+  const FstClass& vector_ref = vector_fst;
+  const std::unique_ptr<FstClass> vector_copy = vector_ref.Copy();
+  ASSERT_NE(vector_copy, nullptr);
+  auto* vector_copy_ptr = dynamic_cast<VectorFstClass*>(vector_copy.get());
+  ASSERT_NE(vector_copy_ptr, nullptr);
+  EXPECT_TRUE(Equal(vector_fst, *vector_copy));
+  vector_copy_ptr->AddState();
+  EXPECT_EQ(vector_fst.NumStates(), 1);
+  EXPECT_EQ(vector_copy_ptr->NumStates(), 2);
+
+  const FstClass null_fst;
+  const std::unique_ptr<FstClass> null_copy = null_fst.Copy();
+  ASSERT_NE(null_copy, nullptr);
+  EXPECT_EQ(null_copy->ArcType(), "none");
+  EXPECT_EQ(null_copy->Properties(kError, false), kError);
 }
 
 // Tests that a read from a nonexistent test returns NULL.
