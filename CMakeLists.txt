@@ -268,6 +268,14 @@ write_basic_package_version_file(
   COMPATIBILITY AnyNewerVersion
 )
 
+set(OPENFST_PYTHON_INSTALL_DIR "")
+if(OPENFST_ENABLE_PYTHON AND TARGET pywrapfst)
+  get_directory_property(OPENFST_PYTHON_INSTALL_DIR
+                         DIRECTORY openfst/extensions/python DEFINITION
+                                   PYTHON_INSTALL_DIR
+  )
+endif()
+
 configure_package_config_file(
   ${CMAKE_CURRENT_SOURCE_DIR}/cmake/OpenFstConfig.cmake.in
   ${CMAKE_CURRENT_BINARY_DIR}/OpenFstConfig.cmake
