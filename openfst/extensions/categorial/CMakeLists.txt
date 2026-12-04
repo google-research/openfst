@@ -16,28 +16,19 @@ set(CATEGORIAL_HEADERS categorial-weight.h)
 
 openfst_install(
   FILES ${CATEGORIAL_HEADERS}
-  DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/openfst/extensions/categorial
-)
+  DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/openfst/extensions/categorial)
 
 if(OPENFST_BUILD_TESTS)
   include(GoogleTest)
   add_executable(categorial_weight_test weight_test.cc)
   target_include_directories(categorial_weight_test
-                             PRIVATE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
-  )
+                             PRIVATE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>)
   target_link_libraries(
-    categorial_weight_test
-    PRIVATE fst
-            GTest::gtest
-            GTest::gmock
-            absl::flags
-            absl::log
-            absl::random_random
-  )
+    categorial_weight_test PRIVATE fst GTest::gtest GTest::gmock absl::flags
+                                   absl::log absl::random_random)
   gtest_discover_tests(
     categorial_weight_test
-    WORKING_DIRECTORY "${PROJECT_BINARY_DIR}"
-  )
+    WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
 endif()
 
 # Logical interface wrapper for header-only categorial extension

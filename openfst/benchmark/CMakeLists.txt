@@ -14,8 +14,7 @@
 
 # Copy testdata to the build directory so benchmarks can find it
 file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/testdata"
-     DESTINATION "${CMAKE_CURRENT_BINARY_DIR}"
-)
+     DESTINATION "${CMAKE_CURRENT_BINARY_DIR}")
 
 set(BENCHMARKS
     compact_test
@@ -32,8 +31,7 @@ set(BENCHMARKS
     serialize_test
     shortest_path_test
     symbol-table_test
-    weight_test
-)
+    weight_test)
 
 foreach(BENCHMARK_SRC ${BENCHMARKS})
   # CMake target names must be globally unique across the entire project. Since
@@ -46,12 +44,10 @@ foreach(BENCHMARK_SRC ${BENCHMARKS})
   # the binary on disk does not have the suffix.
   set_target_properties(
     ${BENCHMARK_TARGET}
-    PROPERTIES OUTPUT_NAME ${BENCHMARK_SRC}
-  )
+    PROPERTIES OUTPUT_NAME ${BENCHMARK_SRC})
 
   target_include_directories(${BENCHMARK_TARGET}
-                             PRIVATE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
-  )
+                             PRIVATE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>)
 
   # Force-link fst so static builds retain the FST type registrations in
   # fst-types.cc needed by Fst::Read.
@@ -73,20 +69,17 @@ foreach(BENCHMARK_SRC ${BENCHMARKS})
             absl::check
             absl::memory
             absl::strings
-            absl::random_random
-  )
+            absl::random_random)
 
   if(BENCHMARK_SRC STREQUAL "fst_test" OR BENCHMARK_SRC STREQUAL "compose_test")
     if(OPENFST_ENABLE_NGRAM_FSTS)
       target_link_libraries(${BENCHMARK_TARGET} PRIVATE fstngram)
     else()
       message(
-        STATUS "NGram FSTs disabled, skipping benchmark ${BENCHMARK_TARGET}"
-      )
+        STATUS "NGram FSTs disabled, skipping benchmark ${BENCHMARK_TARGET}")
       set_target_properties(
         ${BENCHMARK_TARGET}
-        PROPERTIES EXCLUDE_FROM_ALL TRUE
-      )
+        PROPERTIES EXCLUDE_FROM_ALL TRUE)
     endif()
   endif()
 endforeach()

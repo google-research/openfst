@@ -27,25 +27,21 @@ set(COMPACT_LIBS
     compact64_string-fst
     compact64_unweighted-fst
     compact64_unweighted_acceptor-fst
-    compact64_weighted_string-fst
-)
+    compact64_weighted_string-fst)
 
 foreach(LIB ${COMPACT_LIBS})
   fst_add_library(${LIB} ${LIB}.cc)
   set_target_properties(
     ${LIB}
-    PROPERTIES SOVERSION ${OPENFST_SOVERSION}
-  )
+    PROPERTIES SOVERSION ${OPENFST_SOVERSION})
   target_include_directories(
     ${LIB} PUBLIC $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
-                  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-  )
+                  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
   target_link_libraries(${LIB} PUBLIC fst)
   openfst_install(
     TARGETS ${LIB}
     EXPORT OpenFstTargets
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/fst
-  )
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/fst)
 endforeach()
 
 # Logical interface wrapper for plugin-backed Compact extension

@@ -29,5 +29,4 @@ target_link_libraries(
           openfst::farscript
           openfst::pdt
           openfst::mpdt
-          openfst::compress_elias
-)
+          openfst::compress_elias)

@@ -12,22 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-fst_add_library(
-  fstfar
-  stlist.cc
-  sttable.cc
-  far.cc
-  getters.cc
-)
+fst_add_library(fstfar stlist.cc sttable.cc far.cc getters.cc)
 set_target_properties(
   fstfar
-  PROPERTIES SOVERSION ${OPENFST_SOVERSION}
-)
+  PROPERTIES SOVERSION ${OPENFST_SOVERSION})
 
 target_include_directories(
   fstfar PUBLIC $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
-                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-)
+                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_link_libraries(
   fstfar
   PUBLIC fst
@@ -40,25 +32,17 @@ target_link_libraries(
          absl::status_macros
          absl::str_format
          absl::strings
-         absl::span
-)
+         absl::span)
 
-fst_add_library(
-  fstfarscript
-  compile-strings.cc
-  far-class.cc
-  farscript.cc
-  script-impl.cc
-)
+fst_add_library(fstfarscript compile-strings.cc far-class.cc farscript.cc
+                script-impl.cc)
 set_target_properties(
   fstfarscript
-  PROPERTIES SOVERSION ${OPENFST_SOVERSION}
-)
+  PROPERTIES SOVERSION ${OPENFST_SOVERSION})
 
 target_include_directories(
   fstfarscript PUBLIC $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
-                      $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-)
+                      $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_link_libraries(
   fstfarscript
   PUBLIC fstfar
@@ -68,14 +52,12 @@ target_link_libraries(
          absl::status
          absl::statusor
          absl::str_format
-         absl::strings
-)
+         absl::strings)
 
 openfst_install(
   TARGETS fstfar fstfarscript
   EXPORT OpenFstTargets
-  DESTINATION ${CMAKE_INSTALL_LIBDIR}
-)
+  DESTINATION ${CMAKE_INSTALL_LIBDIR})
 
 set(FAR_HEADERS
     compile-strings.h
@@ -106,12 +88,10 @@ set(FAR_HEADERS
     stlist.h
     sttable-far-reader.h
     sttable-far-writer.h
-    sttable.h
-)
+    sttable.h)
 
 openfst_install(FILES ${FAR_HEADERS}
-                DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/openfst/extensions/far
-)
+                DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/openfst/extensions/far)
 
 if(OPENFST_ENABLE_BIN)
   set(FAR_BINS
@@ -123,21 +103,14 @@ if(OPENFST_ENABLE_BIN)
       farextract
       farinfo
       farisomorphic
-      farprintstrings
-  )
+      farprintstrings)
 
   foreach(BIN ${FAR_BINS})
 
     add_library(${BIN}-main STATIC ${BIN}-main.cc)
 
-    target_link_libraries(
-      ${BIN}-main
-      PUBLIC fstfarscript
-             absl::flags
-             absl::log
-             absl::status
-             absl::statusor
-    )
+    target_link_libraries(${BIN}-main PUBLIC fstfarscript absl::flags absl::log
+                                             absl::status absl::statusor)
 
     add_executable(${BIN} ${BIN}.cc)
 
@@ -145,13 +118,8 @@ if(OPENFST_ENABLE_BIN)
     # fst-types.cc.
     target_link_libraries(
       ${BIN}
-      PRIVATE ${OPENFST_ALWAYS_LINK_START}
-              fst
-              ${OPENFST_ALWAYS_LINK_END}
-              ${BIN}-main
-              absl::status
-              absl::statusor
-    )
+      PRIVATE ${OPENFST_ALWAYS_LINK_START} fst ${OPENFST_ALWAYS_LINK_END}
+              ${BIN}-main absl::status absl::statusor)
 
     openfst_install(TARGETS ${BIN} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
@@ -161,14 +129,9 @@ endif()
 if(OPENFST_BUILD_TESTS)
   include(GoogleTest)
   file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/testdata"
-       DESTINATION "${CMAKE_CURRENT_BINARY_DIR}"
-  )
+       DESTINATION "${CMAKE_CURRENT_BINARY_DIR}")
 
-  set(FAR_TESTS
-      fst-far_test
-      stlist-far_test
-      sttable-far_test
-  )
+  set(FAR_TESTS fst-far_test stlist-far_test sttable-far_test)
 
   foreach(TEST_NAME ${FAR_TESTS})
     add_executable(${TEST_NAME} ${TEST_NAME}.cc)
@@ -176,12 +139,10 @@ if(OPENFST_BUILD_TESTS)
       ${TEST_NAME}
       PROPERTIES
         CROSSCOMPILING_EMULATOR
-          "${PROJECT_SOURCE_DIR}/scripts/run_with_test_tmpdir.sh"
-    )
+          "${PROJECT_SOURCE_DIR}/scripts/run_with_test_tmpdir.sh")
     target_include_directories(
       ${TEST_NAME} PRIVATE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
-                           $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
-    )
+                           $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
     target_link_libraries(
       ${TEST_NAME}
       PRIVATE ${OPENFST_ALWAYS_LINK_START}
@@ -197,12 +158,10 @@ if(OPENFST_BUILD_TESTS)
               absl::flags
               absl::flags_reflection
               absl::status
-              absl::statusor
-    )
+              absl::statusor)
     gtest_discover_tests(
       ${TEST_NAME}
-      WORKING_DIRECTORY "${PROJECT_BINARY_DIR}"
-    )
+      WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
   endforeach()
 
   target_link_libraries(sttable-far_test PRIVATE openfst::status_matchers)

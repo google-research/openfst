@@ -16,26 +16,18 @@
 
 # Copy testdata to the build directory so tests can find it
 file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/testdata"
-     DESTINATION "${CMAKE_CURRENT_BINARY_DIR}"
-)
+     DESTINATION "${CMAKE_CURRENT_BINARY_DIR}")
 
 # Common libraries for tests
 add_library(test_main STATIC test_main.cc)
 target_include_directories(test_main
-                           PRIVATE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
-)
-target_link_libraries(
-  test_main
-  PUBLIC fst
-         benchmark::benchmark
-         GTest::gtest
-         GTest::gmock
-)
+                           PRIVATE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>)
+target_link_libraries(test_main PUBLIC fst benchmark::benchmark GTest::gtest
+                                       GTest::gmock)
 
 add_library(test_rand_fst INTERFACE)
 target_include_directories(
-  test_rand_fst INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
-)
+  test_rand_fst INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
 
 set(TESTS
     a-star_test
@@ -119,8 +111,7 @@ set(TESTS
     validation_test
     vector-fst_test
     visit_test
-    weight_test
-)
+    weight_test)
 
 foreach(TEST_NAME ${TESTS})
   add_executable(${TEST_NAME} ${TEST_NAME}.cc)
@@ -128,18 +119,15 @@ foreach(TEST_NAME ${TESTS})
     ${TEST_NAME}
     PROPERTIES
       CROSSCOMPILING_EMULATOR
-        "${PROJECT_SOURCE_DIR}/scripts/run_with_test_tmpdir.sh"
-  )
+        "${PROJECT_SOURCE_DIR}/scripts/run_with_test_tmpdir.sh")
   target_include_directories(
     ${TEST_NAME} PRIVATE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
-                         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
-  )
+                         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
 
   set(TEST_MAIN_LIB test_main)
   if(TEST_NAME STREQUAL "error_test"
      OR TEST_NAME STREQUAL "fst_test"
-     OR TEST_NAME STREQUAL "weight_test"
-  )
+     OR TEST_NAME STREQUAL "weight_test")
     set(TEST_MAIN_LIB GTest::gtest)
   endif()
 
@@ -159,13 +147,11 @@ foreach(TEST_NAME ${TESTS})
             absl::status
             absl::statusor
             absl::random_random
-            benchmark::benchmark
-  )
+            benchmark::benchmark)
 
   gtest_discover_tests(
     ${TEST_NAME}
-    WORKING_DIRECTORY "${PROJECT_BINARY_DIR}"
-  )
+    WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
 
 endforeach()
 
@@ -180,8 +166,7 @@ set(ALGO_TEST_WEIGHTS
     right_string
     gallic
     lexicographic
-    power
-)
+    power)
 
 foreach(WEIGHT ${ALGO_TEST_WEIGHTS})
   string(TOUPPER ${WEIGHT} WEIGHT_UPPER)
@@ -191,12 +176,10 @@ foreach(WEIGHT ${ALGO_TEST_WEIGHTS})
     ${VAR_TEST_NAME}
     PROPERTIES
       CROSSCOMPILING_EMULATOR
-        "${PROJECT_SOURCE_DIR}/scripts/run_with_test_tmpdir.sh"
-  )
+        "${PROJECT_SOURCE_DIR}/scripts/run_with_test_tmpdir.sh")
   target_include_directories(
     ${VAR_TEST_NAME} PRIVATE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
-                             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
-  )
+                             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
   target_compile_definitions(${VAR_TEST_NAME} PRIVATE "TEST_${WEIGHT_UPPER}")
   target_link_libraries(
     ${VAR_TEST_NAME}
@@ -210,13 +193,11 @@ foreach(WEIGHT ${ALGO_TEST_WEIGHTS})
             absl::status
             absl::statusor
             absl::memory
-            absl::random_random
-  )
+            absl::random_random)
   # This could use `gtest_discover_tests`, but it's about 5s slower (74s vs 69s)
   # since there are hundreds of very small test cases.
   add_test(
     NAME ${VAR_TEST_NAME}
     COMMAND ${VAR_TEST_NAME}
-    WORKING_DIRECTORY "${PROJECT_BINARY_DIR}"
-  )
+    WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
 endforeach()

@@ -35,15 +35,10 @@ function(fst_add_library TARGET_NAME)
   endif()
 
   # Set matching installed EXPORT_NAME and in-tree ALIAS.
-  if(NOT
-     EXPORT_NAME
-     STREQUAL
-     ""
-  )
+  if(NOT EXPORT_NAME STREQUAL "")
     set_target_properties(
       ${TARGET_NAME}
-      PROPERTIES EXPORT_NAME ${EXPORT_NAME}
-    )
+      PROPERTIES EXPORT_NAME ${EXPORT_NAME})
     add_library(openfst::${EXPORT_NAME} ALIAS ${TARGET_NAME})
   endif()
 endfunction()

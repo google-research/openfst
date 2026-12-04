@@ -60,18 +60,15 @@ fst_add_library(
   topsort.cc
   union.cc
   verify.cc
-  weight-class.cc
-)
+  weight-class.cc)
 
 set_target_properties(
   fstscript
-  PROPERTIES SOVERSION ${OPENFST_SOVERSION}
-)
+  PROPERTIES SOVERSION ${OPENFST_SOVERSION})
 
 target_include_directories(
   fstscript PUBLIC $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
-                   $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-)
+                   $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 
 target_link_libraries(
   fstscript
@@ -84,16 +81,14 @@ target_link_libraries(
          absl::memory
          absl::strings
          absl::span
-         absl::random_random
-)
+         absl::random_random)
 
 openfst_install(
   TARGETS fstscript
   EXPORT OpenFstTargets
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-)
+  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 set(SCRIPT_HEADERS
     arc-class.h
@@ -150,8 +145,6 @@ set(SCRIPT_HEADERS
     topsort.h
     union.h
     verify.h
-    weight-class.h
-)
+    weight-class.h)
 openfst_install(FILES ${SCRIPT_HEADERS}
-                DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/openfst/script
-)
+                DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/openfst/script)

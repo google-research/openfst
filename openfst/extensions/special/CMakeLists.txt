@@ -15,53 +15,30 @@
 fst_add_library(fstphi-fst phi-fst.cc)
 set_target_properties(
   fstphi-fst
-  PROPERTIES SOVERSION ${OPENFST_SOVERSION}
-)
+  PROPERTIES SOVERSION ${OPENFST_SOVERSION})
 target_include_directories(
   fstphi-fst PUBLIC $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
-                    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-)
-target_link_libraries(
-  fstphi-fst
-  PUBLIC fst
-         absl::log
-         absl::memory
-         absl::flags
-)
+                    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+target_link_libraries(fstphi-fst PUBLIC fst absl::log absl::memory absl::flags)
 
 fst_add_library(fstrho-fst rho-fst.cc)
 set_target_properties(
   fstrho-fst
-  PROPERTIES SOVERSION ${OPENFST_SOVERSION}
-)
+  PROPERTIES SOVERSION ${OPENFST_SOVERSION})
 target_include_directories(
   fstrho-fst PUBLIC $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
-                    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-)
-target_link_libraries(
-  fstrho-fst
-  PUBLIC fst
-         absl::log
-         absl::memory
-         absl::flags
-)
+                    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+target_link_libraries(fstrho-fst PUBLIC fst absl::log absl::memory absl::flags)
 
 fst_add_library(fstsigma-fst sigma-fst.cc)
 set_target_properties(
   fstsigma-fst
-  PROPERTIES SOVERSION ${OPENFST_SOVERSION}
-)
+  PROPERTIES SOVERSION ${OPENFST_SOVERSION})
 target_include_directories(
   fstsigma-fst PUBLIC $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
-                      $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-)
-target_link_libraries(
-  fstsigma-fst
-  PUBLIC fst
-         absl::log
-         absl::memory
-         absl::flags
-)
+                      $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+target_link_libraries(fstsigma-fst PUBLIC fst absl::log absl::memory
+                                          absl::flags)
 
 if(OPENFST_ENABLE_BIN)
   add_executable(fstspecial fstspecial.cc)
@@ -78,44 +55,34 @@ if(OPENFST_ENABLE_BIN)
             ${OPENFST_ALWAYS_LINK_END}
             fstconvert-main
             absl::flags
-            absl::log
-  )
+            absl::log)
 
   openfst_install(TARGETS fstspecial RUNTIME DESTINATION
-                                             ${CMAKE_INSTALL_BINDIR}
-  )
+                                             ${CMAKE_INSTALL_BINDIR})
 endif()
 
 openfst_install(
   TARGETS fstphi-fst fstrho-fst fstsigma-fst
   EXPORT OpenFstTargets
-  DESTINATION ${CMAKE_INSTALL_LIBDIR}
-)
+  DESTINATION ${CMAKE_INSTALL_LIBDIR})
 
-set(SPECIAL_HEADERS
-    phi-fst.h
-    rho-fst.h
-    sigma-fst.h
-)
+set(SPECIAL_HEADERS phi-fst.h rho-fst.h sigma-fst.h)
 
 openfst_install(
   FILES ${SPECIAL_HEADERS}
-  DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/openfst/extensions/special
-)
+  DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/openfst/extensions/special)
 
 if(OPENFST_BUILD_TESTS)
   include(GoogleTest)
   file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/testdata"
-       DESTINATION "${CMAKE_CURRENT_BINARY_DIR}"
-  )
+       DESTINATION "${CMAKE_CURRENT_BINARY_DIR}")
 
   add_executable(phi-fst_test phi-fst_test.cc)
   set_target_properties(
     phi-fst_test
     PROPERTIES
       CROSSCOMPILING_EMULATOR
-        "${PROJECT_SOURCE_DIR}/scripts/run_with_test_tmpdir.sh"
-  )
+        "${PROJECT_SOURCE_DIR}/scripts/run_with_test_tmpdir.sh")
   target_link_libraries(
     phi-fst_test
     PRIVATE ${OPENFST_ALWAYS_LINK_START}
@@ -124,20 +91,17 @@ if(OPENFST_BUILD_TESTS)
             ${OPENFST_ALWAYS_LINK_END}
             test_main
             absl::flags
-            absl::flags_reflection
-  )
+            absl::flags_reflection)
   gtest_discover_tests(
     phi-fst_test
-    WORKING_DIRECTORY "${PROJECT_BINARY_DIR}"
-  )
+    WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
 
   add_executable(rho-fst_test rho-fst_test.cc)
   set_target_properties(
     rho-fst_test
     PROPERTIES
       CROSSCOMPILING_EMULATOR
-        "${PROJECT_SOURCE_DIR}/scripts/run_with_test_tmpdir.sh"
-  )
+        "${PROJECT_SOURCE_DIR}/scripts/run_with_test_tmpdir.sh")
   target_link_libraries(
     rho-fst_test
     PRIVATE ${OPENFST_ALWAYS_LINK_START}
@@ -146,20 +110,17 @@ if(OPENFST_BUILD_TESTS)
             ${OPENFST_ALWAYS_LINK_END}
             test_main
             absl::flags
-            absl::flags_reflection
-  )
+            absl::flags_reflection)
   gtest_discover_tests(
     rho-fst_test
-    WORKING_DIRECTORY "${PROJECT_BINARY_DIR}"
-  )
+    WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
 
   add_executable(sigma-fst_test sigma-fst_test.cc)
   set_target_properties(
     sigma-fst_test
     PROPERTIES
       CROSSCOMPILING_EMULATOR
-        "${PROJECT_SOURCE_DIR}/scripts/run_with_test_tmpdir.sh"
-  )
+        "${PROJECT_SOURCE_DIR}/scripts/run_with_test_tmpdir.sh")
   target_link_libraries(
     sigma-fst_test
     PRIVATE ${OPENFST_ALWAYS_LINK_START}
@@ -168,10 +129,8 @@ if(OPENFST_BUILD_TESTS)
             ${OPENFST_ALWAYS_LINK_END}
             test_main
             absl::flags
-            absl::flags_reflection
-  )
+            absl::flags_reflection)
   gtest_discover_tests(
     sigma-fst_test
-    WORKING_DIRECTORY "${PROJECT_BINARY_DIR}"
-  )
+    WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
 endif()

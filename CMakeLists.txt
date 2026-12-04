@@ -27,8 +27,7 @@ set(CMAKE_CXX_FLAGS_DEV_INIT "-O1")
 project(
   openfst
   VERSION 1.8.4
-  LANGUAGES CXX
-)
+  LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -41,14 +40,11 @@ set(OPENFST_SOVERSION 26)
 option(OPENFST_BUILD_TESTS "Enable OpenFst tests" ON)
 option(OPENFST_ENABLE_INSTALL "Enable installation of OpenFst" OFF)
 option(OPENFST_USE_SYSTEM_ABSEIL
-       "Use installed Abseil-cpp instead of downloading" OFF
-)
+       "Use installed Abseil-cpp instead of downloading" OFF)
 option(OPENFST_USE_SYSTEM_GTEST
-       "Use installed GoogleTest instead of downloading" OFF
-)
+       "Use installed GoogleTest instead of downloading" OFF)
 option(OPENFST_USE_SYSTEM_BENCHMARK
-       "Use installed Google Benchmark instead of downloading" OFF
-)
+       "Use installed Google Benchmark instead of downloading" OFF)
 
 # Component Enable/Disable Options
 option(OPENFST_ENABLE_FSTS "Enable all FST extensions" OFF)
@@ -72,11 +68,9 @@ option(OPENFST_ENABLE_COMPRESS "Enable compression extension" ${_def_fsts})
 option(OPENFST_ENABLE_CONST_FSTS "Enable ConstFst extensions" ${_def_fsts})
 option(OPENFST_ENABLE_FAR "Enable FAR extensions" ${_def_grm})
 option(OPENFST_ENABLE_LINEAR_FSTS
-       "Enable LinearTagger/ClassifierFst extensions" ${_def_fsts}
-)
+       "Enable LinearTagger/ClassifierFst extensions" ${_def_fsts})
 option(OPENFST_ENABLE_LOOKAHEAD_FSTS "Enable LookAheadFst extensions"
-       ${_def_fsts}
-)
+       ${_def_fsts})
 option(OPENFST_ENABLE_MPDT "Enable MPDT extensions" ${_def_grm})
 option(OPENFST_ENABLE_NGRAM_FSTS "Enable NGramFst extensions" ${_def_fsts})
 option(OPENFST_ENABLE_PDT "Enable PDT extensions" ${_def_grm})
@@ -89,8 +83,7 @@ if(OPENFST_ENABLE_INSTALL AND NOT OPENFST_USE_SYSTEM_ABSEIL)
     FATAL_ERROR
       "OPENFST_ENABLE_INSTALL requires OPENFST_USE_SYSTEM_ABSEIL to be ON. "
       "OpenFst cannot install its own Abseil copy. Please install Abseil "
-      "separately or disable installation (-DOPENFST_ENABLE_INSTALL=OFF)."
-  )
+      "separately or disable installation (-DOPENFST_ENABLE_INSTALL=OFF).")
 endif()
 
 # Python extension depends on FAR
@@ -117,28 +110,23 @@ else()
     # TODO: b/476056201 - This warning is enabled in Google, so unclear why it
     # is failing here.  Investigate, fix, and re-enable.
     -Wno-overloaded-virtual
-    -Wno-sign-compare
-  )
+    -Wno-sign-compare)
   include(CheckCXXCompilerFlag)
   # Probe the positive -W flags because GCC silently accepts unknown -Wno-*
   # flags during isolated feature checks and later emits notes on warnings.
   #
   # Temporarily disabled warnings that we would like to turn on.
   check_cxx_compiler_flag("-Wdefaulted-function-deleted"
-                          HAS_WDEFAULTED_FUNCTION_DELETED
-  )
+                          HAS_WDEFAULTED_FUNCTION_DELETED)
   if(HAS_WDEFAULTED_FUNCTION_DELETED)
     add_compile_options(
-      "$<$<COMPILE_LANGUAGE:CXX>:-Wno-defaulted-function-deleted>"
-    )
+      "$<$<COMPILE_LANGUAGE:CXX>:-Wno-defaulted-function-deleted>")
   endif()
   check_cxx_compiler_flag("-Wnullability-completeness"
-                          HAS_WNULLABILITY_COMPLETENESS
-  )
+                          HAS_WNULLABILITY_COMPLETENESS)
   if(HAS_WNULLABILITY_COMPLETENESS)
     add_compile_options(
-      "$<$<COMPILE_LANGUAGE:CXX>:-Wno-nullability-completeness>"
-    )
+      "$<$<COMPILE_LANGUAGE:CXX>:-Wno-nullability-completeness>")
   endif()
 endif()
 
@@ -150,15 +138,14 @@ if(APPLE)
   # default. Below we relax this requirement. Append the flag ONLY for shared
   # library targets.
   set(CMAKE_SHARED_LINKER_FLAGS
-      "${CMAKE_SHARED_LINKER_FLAGS} -Wl,-undefined,dynamic_lookup"
-  )
+      "${CMAKE_SHARED_LINKER_FLAGS} -Wl,-undefined,dynamic_lookup")
 endif()
 
 # Linker flags to force loading of static/shared libraries that use
 # self-registering objects. Without these, the linker will optimize out/discard
 # the libraries because no symbols from them are explicitly referenced at
-# compile time.
-# TODO: Around 2027-05-01, when the CMake minimum version can be bumped to 3.24 (per
+# compile time. TODO: Around 2027-05-01, when the CMake minimum version can be
+# bumped to 3.24 (per
 # https://github.com/google/oss-policies-info/blob/main/foundational-cxx-support-matrix.md),
 # remove these variables and replace usage in target_link_libraries with
 # $<LINK_LIBRARY:WHOLE_ARCHIVE,fst>.
@@ -201,8 +188,7 @@ else()
     URL https://github.com/abseil/abseil-cpp/releases/download/20260817.0/abseil-cpp-20260817.0.tar.gz
     URL_HASH
       SHA256=f7e05179df39c45434cad433f5783840bb3788ef322976f9138bc6b72b3a107d
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-  )
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
   FetchContent_MakeAvailable(abseil-cpp)
 endif()
 
@@ -219,8 +205,7 @@ if(OPENFST_BUILD_TESTS)
       URL https://github.com/google/googletest/releases/download/v1.18.0/googletest-1.18.0.tar.gz
       URL_HASH
         SHA256=6e3191c1455468b3fc35a417fb565c1c5071aee1b7e7f85e30cf48a98d37d8b5
-      DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-    )
+      DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
     FetchContent_MakeAvailable(googletest)
   endif()
 
@@ -241,8 +226,7 @@ if(OPENFST_BUILD_TESTS)
       URL https://github.com/google/benchmark/archive/refs/tags/v1.10.0.tar.gz
       URL_HASH
         SHA256=acc5c7c0fbed855c4aaa2d7c3c36fb82b0c15c28f4e151e3f679c2fc0aa404af
-      DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-    )
+      DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
     FetchContent_MakeAvailable(google_benchmark)
   endif()
 endif()
@@ -255,8 +239,7 @@ openfst_install(
   EXPORT OpenFstTargets
   FILE OpenFstTargets.cmake
   NAMESPACE openfst::
-  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/openfst
-)
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/openfst)
 
 # License
 openfst_install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DOCDIR})
@@ -265,24 +248,21 @@ include(CMakePackageConfigHelpers)
 write_basic_package_version_file(
   OpenFstConfigVersion.cmake
   VERSION ${PROJECT_VERSION}
-  COMPATIBILITY AnyNewerVersion
-)
+  COMPATIBILITY AnyNewerVersion)
 
 set(OPENFST_PYTHON_INSTALL_DIR "")
 if(OPENFST_ENABLE_PYTHON AND TARGET pywrapfst)
-  get_directory_property(OPENFST_PYTHON_INSTALL_DIR
-                         DIRECTORY openfst/extensions/python DEFINITION
-                                   PYTHON_INSTALL_DIR
-  )
+  get_directory_property(
+    OPENFST_PYTHON_INSTALL_DIR DIRECTORY openfst/extensions/python DEFINITION
+                                         PYTHON_INSTALL_DIR)
 endif()
 
 configure_package_config_file(
   ${CMAKE_CURRENT_SOURCE_DIR}/cmake/OpenFstConfig.cmake.in
   ${CMAKE_CURRENT_BINARY_DIR}/OpenFstConfig.cmake
-  INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/openfst
-)
+  INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/openfst)
 
-openfst_install(FILES ${CMAKE_CURRENT_BINARY_DIR}/OpenFstConfig.cmake
-                      ${CMAKE_CURRENT_BINARY_DIR}/OpenFstConfigVersion.cmake
-                DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/openfst
-)
+openfst_install(
+  FILES ${CMAKE_CURRENT_BINARY_DIR}/OpenFstConfig.cmake
+        ${CMAKE_CURRENT_BINARY_DIR}/OpenFstConfigVersion.cmake
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/openfst)

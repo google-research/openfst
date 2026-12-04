@@ -31,18 +31,15 @@ fst_add_library(
   symbol-table.cc
   symbol-table-ops.cc
   util.cc
-  weight.cc
-)
+  weight.cc)
 
 set_target_properties(
   fst
-  PROPERTIES SOVERSION ${OPENFST_SOVERSION}
-)
+  PROPERTIES SOVERSION ${OPENFST_SOVERSION})
 
 target_include_directories(
   fst PUBLIC $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
-             $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-)
+             $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 
 target_link_libraries(
   fst
@@ -66,16 +63,14 @@ target_link_libraries(
          absl::status
          absl::status_macros
          absl::random_random
-  PRIVATE ${CMAKE_DL_LIBS}
-)
+  PRIVATE ${CMAKE_DL_LIBS})
 
 openfst_install(
   TARGETS fst
   EXPORT OpenFstTargets
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-)
+  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 set(LIB_HEADERS
     accumulator.h
@@ -188,9 +183,7 @@ set(LIB_HEADERS
     verify.h
     visit.h
     weight.h
-    windows_defs.inc
-)
+    windows_defs.inc)
 
 openfst_install(FILES ${LIB_HEADERS}
-                DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/openfst/lib
-)
+                DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/openfst/lib)

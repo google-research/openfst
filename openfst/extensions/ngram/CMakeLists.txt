@@ -12,61 +12,36 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-fst_add_library(
-  fstngram
-  bitmap-index.cc
-  ngram-fst.cc
-  nthbit.cc
-)
+fst_add_library(fstngram bitmap-index.cc ngram-fst.cc nthbit.cc)
 set_target_properties(
   fstngram
-  PROPERTIES SOVERSION ${OPENFST_SOVERSION}
-)
+  PROPERTIES SOVERSION ${OPENFST_SOVERSION})
 
 target_include_directories(
   fstngram PUBLIC $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
-                  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-)
+                  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 
-target_link_libraries(
-  fstngram
-  PUBLIC fst
-         absl::base
-         absl::log
-         absl::memory
-)
+target_link_libraries(fstngram PUBLIC fst absl::base absl::log absl::memory)
 
 openfst_install(
   TARGETS fstngram
   EXPORT OpenFstTargets
-  DESTINATION ${CMAKE_INSTALL_LIBDIR}
-)
+  DESTINATION ${CMAKE_INSTALL_LIBDIR})
 
-set(NGRAM_HEADERS
-    bitmap-index.h
-    compact-louds-tree-fst.h
-    louds-tree.h
-    ngram-fst.h
-    nthbit.h
-)
-openfst_install(FILES ${NGRAM_HEADERS}
-                DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/openfst/extensions/ngram
-)
+set(NGRAM_HEADERS bitmap-index.h compact-louds-tree-fst.h louds-tree.h
+    ngram-fst.h nthbit.h)
+openfst_install(
+  FILES ${NGRAM_HEADERS}
+  DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/openfst/extensions/ngram)
 
 if(OPENFST_BUILD_TESTS)
   include(GoogleTest)
 
   file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/testdata"
-       DESTINATION "${CMAKE_CURRENT_BINARY_DIR}"
-  )
+       DESTINATION "${CMAKE_CURRENT_BINARY_DIR}")
 
-  set(NGRAM_TESTS
-      bitmap-index_test
-      compact-louds-tree-fst_test
-      louds-tree_test
-      ngram-fst_test
-      nthbit_test
-  )
+  set(NGRAM_TESTS bitmap-index_test compact-louds-tree-fst_test louds-tree_test
+      ngram-fst_test nthbit_test)
 
   foreach(TEST_NAME ${NGRAM_TESTS})
     add_executable(${TEST_NAME} ${TEST_NAME}.cc)
@@ -74,12 +49,10 @@ if(OPENFST_BUILD_TESTS)
       ${TEST_NAME}
       PROPERTIES
         CROSSCOMPILING_EMULATOR
-          "${PROJECT_SOURCE_DIR}/scripts/run_with_test_tmpdir.sh"
-    )
+          "${PROJECT_SOURCE_DIR}/scripts/run_with_test_tmpdir.sh")
     target_include_directories(
       ${TEST_NAME} PRIVATE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
-                           $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
-    )
+                           $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
     target_link_libraries(
       ${TEST_NAME}
       PRIVATE ${OPENFST_ALWAYS_LINK_START}
@@ -97,11 +70,9 @@ if(OPENFST_BUILD_TESTS)
               absl::numeric
               absl::random_random
               absl::strings
-              benchmark::benchmark
-    )
+              benchmark::benchmark)
     gtest_discover_tests(
       ${TEST_NAME}
-      WORKING_DIRECTORY "${PROJECT_BINARY_DIR}"
-    )
+      WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
   endforeach()
 endif()

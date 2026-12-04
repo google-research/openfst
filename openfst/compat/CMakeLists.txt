@@ -19,32 +19,20 @@ set(COMPAT_HEADERS
     file_path.h
     init.h
     seed_sequences.h
-    unaligned.h
-)
+    unaligned.h)
 openfst_install(FILES ${COMPAT_HEADERS}
-                DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/openfst/compat
-)
+                DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/openfst/compat)
 
 if(OPENFST_BUILD_TESTS)
   include(GoogleTest)
 
   fst_add_library(fststatus_matchers STATIC status_matchers.cc)
   target_link_libraries(
-    fststatus_matchers
-    PUBLIC fst
-           absl::status
-           absl::strings
-           GTest::gtest
-           GTest::gmock
-  )
+    fststatus_matchers PUBLIC fst absl::status absl::strings GTest::gtest
+                              GTest::gmock)
 
-  set(COMPAT_TESTS
-      fastmath_test
-      file_path_test
-      status_matchers_test
-      init_test
-      unaligned_test
-  )
+  set(COMPAT_TESTS fastmath_test file_path_test status_matchers_test init_test
+      unaligned_test)
 
   foreach(TEST_NAME ${COMPAT_TESTS})
     add_executable(${TEST_NAME} ${TEST_NAME}.cc)
@@ -52,8 +40,7 @@ if(OPENFST_BUILD_TESTS)
       ${TEST_NAME}
       PROPERTIES
         CROSSCOMPILING_EMULATOR
-          "${PROJECT_SOURCE_DIR}/scripts/run_with_test_tmpdir.sh"
-    )
+          "${PROJECT_SOURCE_DIR}/scripts/run_with_test_tmpdir.sh")
     target_link_libraries(
       ${TEST_NAME}
       PRIVATE fst
@@ -64,12 +51,10 @@ if(OPENFST_BUILD_TESTS)
               absl::status
               absl::statusor
               absl::log
-              absl::base
-    )
+              absl::base)
     gtest_discover_tests(
       ${TEST_NAME}
-      WORKING_DIRECTORY "${PROJECT_BINARY_DIR}"
-    )
+      WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
   endforeach()
 
   target_link_libraries(status_matchers_test PRIVATE openfst::status_matchers)
