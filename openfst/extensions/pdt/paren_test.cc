@@ -116,6 +116,67 @@ TEST_F(ParenTest, DuplicateParenthesesSetsError) {
   }
 }
 
+// Verifies FinishInsert treats open parens without matching close parens as
+// empty close sets while preserving balanced siblings at the same state.
+TEST(PdtBalanceDataTest, FinishInsertUnbalancedOpenParen) {
+  PdtBalanceData<Arc> bd;
+  bd.OpenInsert(/*paren_id=*/0, /*open_dest=*/1);
+  bd.OpenInsert(/*paren_id=*/1, /*open_dest=*/1);
+  bd.CloseInsert(/*paren_id=*/1, /*open_dest=*/1, /*close_source=*/2);
+
+  bd.FinishInsert(/*open_dest=*/1);
+
+  EXPECT_TRUE(bd.Find(/*paren_id=*/0, /*open_dest=*/1).Done());
+  auto iter = bd.Find(/*paren_id=*/1, /*open_dest=*/1);
+  ASSERT_FALSE(iter.Done());
+  EXPECT_EQ(iter.Element(), 2);
+  iter.Next();
+  EXPECT_TRUE(iter.Done());
+}
+
+// Verifies Clear() resets both pending open parens and finalized close sets so
+// the balance data can be reused cleanly.
+TEST(PdtBalanceDataTest, ClearResetsAllState) {
+  PdtBalanceData<Arc> bd;
+  // Finalized entry in close_source_map_ / close_source_sets_.
+  bd.OpenInsert(/*paren_id=*/0, /*open_dest=*/1);
+  bd.CloseInsert(/*paren_id=*/0, /*open_dest=*/1, /*close_source=*/2);
+  bd.FinishInsert(/*open_dest=*/1);
+  // Pending entry in open_paren_set_, open_paren_map_, and close_paren_map_.
+  bd.OpenInsert(/*paren_id=*/1, /*open_dest=*/3);
+  bd.CloseInsert(/*paren_id=*/1, /*open_dest=*/3, /*close_source=*/99);
+
+  bd.Clear();
+
+  EXPECT_TRUE(bd.Find(/*paren_id=*/0, /*open_dest=*/1).Done());
+  std::unique_ptr<PdtBalanceData<Arc>> rev(bd.Reverse(5, 1, 0));
+  EXPECT_TRUE(rev->Find(/*paren_id=*/0, /*open_dest=*/2).Done());
+
+  // Re-inserting the previously pending key must succeed because
+  // open_paren_set_ and close_paren_map_ were cleared.
+  bd.OpenInsert(/*paren_id=*/1, /*open_dest=*/3);
+  bd.CloseInsert(/*paren_id=*/1, /*open_dest=*/3, /*close_source=*/4);
+  bd.FinishInsert(/*open_dest=*/3);
+  auto iter = bd.Find(/*paren_id=*/1, /*open_dest=*/3);
+  ASSERT_FALSE(iter.Done());
+  EXPECT_EQ(iter.Element(), 4);
+  iter.Next();
+  EXPECT_TRUE(iter.Done());
+
+  // Prior key (0, 1) must stay empty after close_source_sets_ reuses ID 0.
+  EXPECT_TRUE(bd.Find(/*paren_id=*/0, /*open_dest=*/1).Done());
+
+  // Re-inserting the previously finalized key must return the new close set.
+  bd.OpenInsert(/*paren_id=*/0, /*open_dest=*/1);
+  bd.CloseInsert(/*paren_id=*/0, /*open_dest=*/1, /*close_source=*/5);
+  bd.FinishInsert(/*open_dest=*/1);
+  auto iter2 = bd.Find(/*paren_id=*/0, /*open_dest=*/1);
+  ASSERT_FALSE(iter2.Done());
+  EXPECT_EQ(iter2.Element(), 5);
+  iter2.Next();
+  EXPECT_TRUE(iter2.Done());
+}
+
 }  // namespace
 }  // namespace internal
 }  // namespace fst

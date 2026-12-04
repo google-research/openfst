@@ -103,5 +103,26 @@ TEST_F(CollectionTest, Find3Test) {
   ASSERT_EQ(set, set3_);
 }
 
+// Verifies Clear() drops stored sets, invalidating prior IDs, and allows reuse.
+TEST_F(CollectionTest, ClearResetsCollection) {
+  Collection<I, T> collection;
+  const auto id1 = collection.FindId(set1_);
+  ASSERT_GT(collection.Size(), 0);
+
+  collection.Clear();
+  EXPECT_EQ(collection.Size(), 0);
+  EXPECT_TRUE(collection.FindSet(id1).Done());
+  const auto no_id = Collection<I, T>::NodeTable::kNoId;
+  EXPECT_EQ(collection.FindId(set1_, /*insert=*/false), no_id);
+
+  const auto id2 = collection.FindId(set2_);
+  std::vector<T> set;
+  for (auto set_iter = collection.FindSet(id2); !set_iter.Done();
+       set_iter.Next()) {
+    set.push_back(set_iter.Element());
+  }
+  EXPECT_EQ(set, set2_);
+}
+
 }  // namespace
 }  // namespace fst

@@ -31,7 +31,9 @@
 #include "absl/strings/string_view.h"
 #include "openfst/lib/arc.h"
 #include "openfst/lib/equal.h"
+#include "openfst/lib/fst.h"
 #include "openfst/lib/properties.h"
+#include "openfst/lib/topsort.h"
 #include "openfst/lib/util.h"
 #include "openfst/lib/vector-fst.h"
 #include "openfst/lib/verify.h"
@@ -131,6 +133,58 @@ TEST_F(ShortestPathTest, DuplicateParenthesesSetsError) {
     VectorFst<Arc> path;
     ShortestPath(*spfst1_, bad_parens, &path);
     EXPECT_TRUE(path.Properties(kError, true));
+  }
+}
+
+// Verifies ShortestPath ignores dead-end unbalanced open-paren branches
+// instead of aborting in PdtBalanceData::FinishInsert.
+TEST_F(ShortestPathTest, UnbalancedOpenParenDoesNotAbort) {
+  const std::vector<std::pair<Label, Label>> parens = {{10, 11}};
+
+  // PDT with a lower-weight unbalanced open-paren branch and a valid path.
+  {
+    VectorFst<Arc> pfst;
+    const auto s0 = pfst.AddState();
+    const auto s1 = pfst.AddState();
+    const auto s2 = pfst.AddState();
+    const auto s3 = pfst.AddState();
+    pfst.SetStart(s0);
+    pfst.SetFinal(s2, Weight::One());
+    pfst.SetFinal(s3, Weight::One());
+    pfst.AddArc(s0, Arc(10, 10, Weight(0.1f), s1));
+    pfst.AddArc(s1, Arc(1, 1, Weight(0.1f), s2));
+    pfst.AddArc(s0, Arc(2, 2, Weight(1.0f), s3));
+
+    VectorFst<Arc> path;
+    ShortestPath(pfst, parens, &path);
+    ASSERT_TRUE(Verify(path));
+    EXPECT_FALSE(path.Properties(kError, true));
+    TopSort(&path);
+
+    VectorFst<Arc> expected;
+    const auto e0 = expected.AddState();
+    const auto e1 = expected.AddState();
+    expected.SetStart(e0);
+    expected.SetFinal(e1, Weight::One());
+    expected.AddArc(e0, Arc(2, 2, Weight(1.0f), e1));
+    EXPECT_TRUE(Equal(expected, path));
+  }
+
+  // PDT whose only path has an unbalanced open parenthesis yields empty FST.
+  {
+    VectorFst<Arc> pfst;
+    const auto s0 = pfst.AddState();
+    const auto s1 = pfst.AddState();
+    pfst.SetStart(s0);
+    pfst.SetFinal(s1, Weight::One());
+    pfst.AddArc(s0, Arc(10, 10, Weight(0.5f), s1));
+
+    VectorFst<Arc> path;
+    ShortestPath(pfst, parens, &path);
+    ASSERT_TRUE(Verify(path));
+    EXPECT_FALSE(path.Properties(kError, true));
+    EXPECT_EQ(path.NumStates(), 0);
+    EXPECT_EQ(path.Start(), kNoStateId);
   }
 }
 

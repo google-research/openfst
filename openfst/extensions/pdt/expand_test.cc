@@ -198,5 +198,47 @@ TEST_F(ExpandTest, DuplicateParenthesesSetsError) {
   }
 }
 
+// Verifies pruned Expand handles unbalanced open and close parens (the latter
+// becomes an unbalanced open paren during reverse shortest-path).
+TEST_F(ExpandTest, PdtExpandAndPruneUnbalancedParens) {
+  const std::vector<std::pair<Label, Label>> parens = {{10, 11}};
+  VectorFst<Arc> pfst;
+  const auto s0 = pfst.AddState();
+  const auto s1 = pfst.AddState();
+  const auto s2 = pfst.AddState();
+  const auto s3 = pfst.AddState();
+  const auto s4 = pfst.AddState();
+  const auto s5 = pfst.AddState();
+  const auto s6 = pfst.AddState();
+  pfst.SetStart(s0);
+  pfst.SetFinal(s3, Weight::One());
+  pfst.SetFinal(s5, Weight::One());
+  // Balanced path: 0 -(10)-> 1 -a-> 2 -(11)-> 3.
+  pfst.AddArc(s0, Arc(10, 10, Weight(0.5f), s1));
+  pfst.AddArc(s1, Arc(1, 1, Weight(0.25f), s2));
+  pfst.AddArc(s2, Arc(11, 11, Weight(0.25f), s3));
+  // Unbalanced open-paren dead end: 0 -(10)-> 4 -b-> 5.
+  pfst.AddArc(s0, Arc(10, 10, Weight(0.1f), s4));
+  pfst.AddArc(s4, Arc(2, 2, Weight(0.1f), s5));
+  // Unbalanced close-paren dead end: 0 -c-> 6 -(11)-> 3.
+  pfst.AddArc(s0, Arc(3, 3, Weight(0.1f), s6));
+  pfst.AddArc(s6, Arc(11, 11, Weight(0.1f), s3));
+
+  VectorFst<Arc> expected;
+  Expand(pfst, parens, &expected);
+  Prune(&expected, Weight(1.0f));
+  TopSort(&expected);
+
+  VectorFst<Arc> actual;
+  Expand(pfst, parens, &actual,
+         PdtExpandOptions<Arc>(true, false, Weight(1.0f)));
+  TopSort(&actual);
+
+  ASSERT_TRUE(Verify(expected));
+  ASSERT_TRUE(Verify(actual));
+  EXPECT_FALSE(actual.Properties(kError, true));
+  EXPECT_TRUE(Equal(expected, actual));
+}
+
 }  // namespace
 }  // namespace fst

@@ -367,8 +367,11 @@ class PdtBalanceData {
   PdtBalanceData() = default;
 
   void Clear() {
+    open_paren_set_.clear();
     open_paren_map_.clear();
     close_paren_map_.clear();
+    close_source_map_.clear();
+    close_source_sets_.Clear();
   }
 
   // Adds an open parenthesis with destination state open_dest.
@@ -412,7 +415,7 @@ class PdtBalanceData {
         const State key(paren_id, open_dest);
         open_paren_set_.erase(key);
         const auto close_paren_it = close_paren_map_.find(key);
-        CHECK(close_paren_it != close_paren_map_.end());  // Crash OK.
+        if (close_paren_it == close_paren_map_.end()) continue;
         std::vector<StateId>& close_sources = close_paren_it->second;
         std::sort(close_sources.begin(), close_sources.end());
         auto unique_end =
@@ -433,14 +436,10 @@ class PdtBalanceData {
                                StateId state_id_shift) const;
 
  private:
-  // Open paren at destintation state?
+  // Open paren at destination state?
   OpenParenSet open_paren_set_;
   // Open parens per state.
   OpenParenMap open_paren_map_;
-  // Current open destination state.
-  State open_dest_;
-  // Current open paren/state.
-  typename OpenParenMap::const_iterator open_iter_;
   // Close states to (open paren, state).
   CloseParenMap close_paren_map_;
   // (Paren, state) to set ID.

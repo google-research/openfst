@@ -103,6 +103,8 @@ class Collection {
 
   I Size() const { return node_table_.Size(); }
 
+  void Clear() { node_table_.Clear(); }
+
  private:
   static constexpr I kNoNodeId = -1;
 
