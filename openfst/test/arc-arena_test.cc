@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "absl/base/options.h"
 #include "benchmark/benchmark.h"
 #include "openfst/lib/arc.h"
 #include "openfst/lib/expander-fst.h"
@@ -167,6 +168,19 @@ TEST(ArcArenaStateStoreTest, UseInExpanderFst) {
   EXPECT_EQ(uncached.NumArcs(0), 1);
   EXPECT_EQ(cached.NumArcs(0), 2);
 }
+
+#if defined(GTEST_HAS_DEATH_TEST) &&                  \
+    (!defined(NDEBUG) || ABSL_OPTION_HARDENED == 1 || \
+     ABSL_OPTION_HARDENED == 2)
+TEST(ArcArenaStateStoreDeathTest, GetArcOutOfBounds) {
+  ArcArenaStateStore<StdArc> store;
+  TestExpand expander;
+  const ArcArenaStateStore<StdArc>::State* state =
+      store.FindOrExpand(expander, 0);
+  ASSERT_EQ(state->NumArcs(), 2);
+  EXPECT_DEATH((void)state->GetArc(2), "");
+}
+#endif
 
 }  // namespace
 }  // namespace fst

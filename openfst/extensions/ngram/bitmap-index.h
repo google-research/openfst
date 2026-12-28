@@ -23,9 +23,11 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/macros.h"
 #include "absl/base/optimization.h"
 #include "absl/log/check.h"
 #include "absl/numeric/bits.h"
+#include "absl/types/span.h"
 #include "openfst/compat/unaligned.h"
 
 // This class is a bitstring storage class with an index that allows
@@ -52,8 +54,8 @@
 // of all the 1s that appear before the block and 7 relative counts since the
 // beginning of the block.
 //
-// The bitstring itself is stored as uint64s:
-// uint64_t *bits_;
+// The bitstring itself is stored as a non-owning view of uint64s:
+// absl::Span<const uint64_t> bits_;
 //
 // The rank index looks like
 // struct RankIndexEntry {
@@ -94,29 +96,57 @@ namespace fst {
 class BitmapIndex {
  public:
   static size_t StorageSize(size_t num_bits) {
-    return ((num_bits + kStorageBlockMask) >> kStorageLogBitSize);
+    return (num_bits >> kStorageLogBitSize) +
+           ((num_bits & kStorageBlockMask) != 0);
   }
 
   BitmapIndex() = default;
   BitmapIndex(BitmapIndex&&) = default;
   BitmapIndex& operator=(BitmapIndex&&) = default;
 
-  // Convenience constructor to avoid a separate BuildIndex call.
+  // Convenience constructors to avoid a separate BuildIndex call.
+  // The backing storage referenced by `bits` must outlive this `BitmapIndex`.
+  // Requires `num_bits < (uint64_t{1} << 32)`,
+  // `bits.size() >= StorageSize(num_bits)`, and all padding bits at indices
+  // `>= num_bits` in the final word to be zero.
+  BitmapIndex(absl::Span<const uint64_t> bits, std::size_t num_bits,
+              bool enable_select_0_index = false,
+              bool enable_select_1_index = false) {
+    BuildIndex(bits, num_bits, enable_select_0_index, enable_select_1_index);
+  }
+
   BitmapIndex(const uint64_t* bits, std::size_t num_bits,
               bool enable_select_0_index = false,
               bool enable_select_1_index = false) {
     BuildIndex(bits, num_bits, enable_select_0_index, enable_select_1_index);
   }
 
-  bool Get(size_t index) const { return Get(bits_, index); }
+  // Returns the bit at `index`. Requires `index < Bits()`.
+  bool Get(size_t index) const {
+    ABSL_HARDENING_ASSERT(index < num_bits_);
+    return Get(bits_, index);
+  }
+
+  static bool Get(absl::Span<const uint64_t> bits, size_t index) {
+    return (bits[index >> kStorageLogBitSize] &
+            (kOne << (index & kStorageBlockMask))) != 0;
+  }
 
   static bool Get(const uint64_t* bits, size_t index) {
     return (bits[index >> kStorageLogBitSize] &
             (kOne << (index & kStorageBlockMask))) != 0;
   }
 
+  static void Set(absl::Span<uint64_t> bits, size_t index) {
+    bits[index >> kStorageLogBitSize] |= (kOne << (index & kStorageBlockMask));
+  }
+
   static void Set(uint64_t* bits, size_t index) {
     bits[index >> kStorageLogBitSize] |= (kOne << (index & kStorageBlockMask));
+  }
+
+  static void Clear(absl::Span<uint64_t> bits, size_t index) {
+    bits[index >> kStorageLogBitSize] &= ~(kOne << (index & kStorageBlockMask));
   }
 
   static void Clear(uint64_t* bits, size_t index) {
@@ -128,7 +158,7 @@ class BitmapIndex {
   size_t ArraySize() const { return StorageSize(num_bits_); }
 
   // Number of bytes used to store the bit vector.
-  size_t ArrayBytes() const { return ArraySize() * sizeof(bits_[0]); }
+  size_t ArrayBytes() const { return ArraySize() * sizeof(uint64_t); }
 
   // Number of bytes used to store the rank index.
   size_t IndexBytes() const {
@@ -137,9 +167,11 @@ class BitmapIndex {
             select_1_index_.size() * sizeof(select_1_index_[0]));
   }
 
-  // Returns the number of one bits in the bitmap
+  // Returns the number of one bits in the bitmap. Requires that `BuildIndex`
+  // has been called (or the index was constructed with a bitstring).
   size_t GetOnesCount() const {
     // We keep an extra entry with the total count.
+    ABSL_HARDENING_ASSERT(!rank_index_.empty());
     return rank_index_.back().absolute_ones_count();
   }
 
@@ -163,12 +195,26 @@ class BitmapIndex {
   // equivalent to two calls to Select0, but more efficient.
   std::pair<size_t, size_t> Select0s(size_t bit_index) const;
 
-  // Rebuilds from index for the associated Bitmap, should be called
-  // whenever changes have been made to the Bitmap or else behavior
+  // Rebuilds the index for the associated Bitmap. Should be called
+  // whenever changes have been made to the Bitmap, or else behavior
   // of the indexed bitmap methods will be undefined.
-  void BuildIndex(const uint64_t* bits, size_t num_bits,
+  // The backing storage referenced by `bits` must outlive this `BitmapIndex`.
+  // Requires `num_bits < (uint64_t{1} << 32)`,
+  // `bits.size() >= StorageSize(num_bits)`, and all padding bits at indices
+  // `>= num_bits` in the final word to be zero.
+  void BuildIndex(absl::Span<const uint64_t> bits, size_t num_bits,
                   bool enable_select_0_index = false,
                   bool enable_select_1_index = false);
+
+  void BuildIndex(const uint64_t* bits, size_t num_bits,
+                  bool enable_select_0_index = false,
+                  bool enable_select_1_index = false) {
+    ABSL_HARDENING_ASSERT(num_bits < (uint64_t{1} << 32));
+    const size_t storage_size = StorageSize(num_bits);
+    ABSL_HARDENING_ASSERT(storage_size == 0 || bits != nullptr);
+    BuildIndex(absl::MakeConstSpan(bits, storage_size), num_bits,
+               enable_select_0_index, enable_select_1_index);
+  }
 
   static constexpr uint64_t kOne = 1;
   static constexpr uint32_t kStorageBitSize = 64;
@@ -343,7 +389,9 @@ class BitmapIndex {
            1;
   }
 
-  const uint64_t* bits_ = nullptr;
+  // Non-owning view of the bitstring storage (length `StorageSize(num_bits_)`).
+  // Caller-owned backing storage must outlive this `BitmapIndex`.
+  absl::Span<const uint64_t> bits_;
   size_t num_bits_ = 0;
 
   std::vector<RankIndexEntry> rank_index_;

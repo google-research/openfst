@@ -89,6 +89,7 @@
 #include <memory>
 #include <utility>
 
+#include "absl/types/span.h"
 #include "openfst/lib/expander-cache.h"
 #include "openfst/lib/fst.h"
 #include "openfst/lib/impl-to-fst.h"
@@ -234,8 +235,7 @@ class ArcIterator<ExpanderFst<Expander, Cache>> {
 
   ArcIterator(const FST& fst, StateId s) {
     const auto* state = fst.GetMutableImpl()->FindOrExpand(s);
-    arcs_ = state->Arcs();
-    narcs_ = state->NumArcs();
+    arcs_ = absl::MakeConstSpan(state->Arcs(), state->NumArcs());
     ref_count_ = state->MutableRefCount();
     if (ref_count_ != nullptr) ++(*ref_count_);
   }
@@ -244,7 +244,7 @@ class ArcIterator<ExpanderFst<Expander, Cache>> {
     if (ref_count_ != nullptr) --(*ref_count_);
   }
 
-  bool Done() const { return i_ >= narcs_; }
+  bool Done() const { return i_ >= arcs_.size(); }
 
   const Arc& Value() const { return arcs_[i_]; }
 
@@ -261,9 +261,8 @@ class ArcIterator<ExpanderFst<Expander, Cache>> {
   void SetFlags(uint8_t, uint8_t) {}
 
  private:
-  const Arc* arcs_ = nullptr;
-  int32_t narcs_ = 0;
-  int32_t i_ = 0;
+  absl::Span<const Arc> arcs_;
+  size_t i_ = 0;
   int* ref_count_ = nullptr;
 };
 

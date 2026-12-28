@@ -31,8 +31,10 @@
 #include <string>
 
 #include "gtest/gtest.h"
+#include "absl/base/options.h"
 #include "absl/log/check.h"
 #include "absl/memory/memory.h"
+#include "absl/types/span.h"
 #include "openfst/lib/file-util.h"
 
 #if defined(_WIN32)
@@ -109,6 +111,8 @@ TEST_F(MappedFileTest, TestAllocating) {
   ASSERT_TRUE(m->data());
   EXPECT_EQ(
       0, reinterpret_cast<uintptr_t>(m->data()) % MappedFile::kArchAlignment);
+  EXPECT_EQ(m->size(), test_string.size());
+  EXPECT_EQ(m->AsSpan<std::byte>().size(), test_string.size());
   EXPECT_EQ(0, strncmp(test_string.c_str(), static_cast<const char*>(m->data()),
                        test_string.size()));
 }
@@ -131,15 +135,20 @@ TEST_F(MappedFileTest, TestAllocateAlignment) {
 template <typename T>
 void TestAllocateType() {
   const size_t align = alignof(T);
-  auto m = absl::WrapUnique(MappedFile::AllocateType<T>(3));
+  std::unique_ptr<MappedFile> m =
+      absl::WrapUnique(MappedFile::AllocateType<T>(3));
   EXPECT_EQ(0, reinterpret_cast<uintptr_t>(m->data()) % align) << align;
-  T* const region = static_cast<T*>(m->mutable_data());
+  EXPECT_EQ(m->size(), 3 * sizeof(T));
+  absl::Span<T> region = m->AsMutableSpan<T>();
+  ASSERT_EQ(region.size(), 3);
   region[0] = 10;
   region[1] = 20;
   region[2] = 30;
-  EXPECT_EQ(10, region[0]);
-  EXPECT_EQ(20, region[1]);
-  EXPECT_EQ(30, region[2]);
+  absl::Span<const T> const_region = m->AsSpan<T>();
+  ASSERT_EQ(const_region.size(), 3);
+  EXPECT_EQ(10, const_region[0]);
+  EXPECT_EQ(20, const_region[1]);
+  EXPECT_EQ(30, const_region[2]);
 }
 
 TEST_F(MappedFileTest, TestAllocateTypes) {
@@ -196,16 +205,17 @@ TEST_F(MappedFileTest, TestMappingFileDescriptor) {
       MappedFile::MapFromFileDescriptor(fd.fd, /*pos=*/12, /*size=*/21));
   ASSERT_TRUE(m1);
   ASSERT_TRUE(m1->data());
-  EXPECT_EQ(0, strncmp("it is the beating of ",
-                       static_cast<const char*>(m1->data()), 21))
-      << static_cast<const char*>(m1->data());
+  EXPECT_EQ(m1->size(), 21);
+  EXPECT_EQ(m1->AsSpan<std::byte>().size(), 21);
+  EXPECT_EQ(std::string(m1->AsSpan<char>().data(), m1->AsSpan<char>().size()),
+            "it is the beating of ");
   std::unique_ptr<MappedFile> m2(
       MappedFile::MapFromFileDescriptor(fd.fd, /*pos=*/12 + 21, /*size=*/18));
   ASSERT_TRUE(m2);
   ASSERT_TRUE(m2->data());
-  EXPECT_EQ(0, strncmp("his hideous heart!",
-                       static_cast<const char*>(m2->data()), 18))
-      << '"' << static_cast<const char*>(m2->data()) << '"';
+  EXPECT_EQ(m2->size(), 18);
+  EXPECT_EQ(std::string(m2->AsSpan<char>().data(), m2->AsSpan<char>().size()),
+            "his hideous heart!");
 }
 
 TEST_F(MappedFileTest, TestMappingFileDescriptorFails) {
@@ -244,6 +254,64 @@ TEST_F(MappedFileTest, ReadPastEnd) {
       MappedFile::Map(input_stream, false, filename_, 1024));
   EXPECT_TRUE(!m1);
 }
+
+TEST_F(MappedFileTest, EmptyAndBorrowedSpans) {
+  auto empty = absl::WrapUnique(MappedFile::Allocate(0));
+  ASSERT_NE(empty, nullptr);
+  EXPECT_EQ(empty->size(), 0);
+  EXPECT_TRUE(empty->AsSpan<char>().empty());
+  EXPECT_TRUE(empty->AsMutableSpan<char>().empty());
+  EXPECT_TRUE(empty->AsSpan<uint64_t>().empty());
+  EXPECT_TRUE(empty->AsMutableSpan<uint64_t>().empty());
+
+  char buf[4] = {'a', 'b', 'c', 'd'};
+  auto borrowed = absl::WrapUnique(MappedFile::Borrow(buf + 1));
+  ASSERT_NE(borrowed, nullptr);
+  EXPECT_EQ(borrowed->size(), 0);
+  EXPECT_TRUE(borrowed->AsSpan<char>().empty());
+  EXPECT_TRUE(borrowed->AsMutableSpan<char>().empty());
+  EXPECT_TRUE(borrowed->AsSpan<uint64_t>().empty());
+  EXPECT_TRUE(borrowed->AsMutableSpan<uint64_t>().empty());
+}
+
+#if defined(GTEST_HAS_DEATH_TEST) &&                  \
+    (!defined(NDEBUG) || ABSL_OPTION_HARDENED == 1 || \
+     ABSL_OPTION_HARDENED == 2)
+using MappedFileDeathTest = MappedFileTest;
+
+TEST_F(MappedFileDeathTest, AsSpanRejectsNonMultipleSize) {
+  auto m = absl::WrapUnique(MappedFile::Allocate(3));
+  EXPECT_DEATH((void)m->AsSpan<uint32_t>(), "");
+  EXPECT_DEATH((void)m->AsMutableSpan<uint32_t>(), "");
+}
+
+TEST_F(MappedFileDeathTest, AsSpanRejectsMisalignedMapping) {
+  const ScopedFd fd = OpenReadOnly(filename_);
+  ASSERT_NE(fd.fd, -1) << "Could not open testdata file " << filename_;
+  // pos=12 is not 8-byte aligned, while size=16 is a multiple of
+  // sizeof(uint64_t).
+  auto m = absl::WrapUnique(
+      MappedFile::MapFromFileDescriptor(fd.fd, /*pos=*/12, /*size=*/16));
+  ASSERT_NE(m, nullptr);
+  EXPECT_DEATH((void)m->AsSpan<uint64_t>(), "");
+}
+
+TEST_F(MappedFileDeathTest, MutableSpanRejectsReadOnlyMapping) {
+  const ScopedFd fd = OpenReadOnly(filename_);
+  ASSERT_NE(fd.fd, -1) << "Could not open testdata file " << filename_;
+  auto m = absl::WrapUnique(
+      MappedFile::MapFromFileDescriptor(fd.fd, /*pos=*/0, /*size=*/16));
+  ASSERT_NE(m, nullptr);
+  EXPECT_DEATH((void)m->AsMutableSpan<char>(), "");
+  EXPECT_DEATH((void)m->AsMutableSpan<uint64_t>(), "");
+}
+
+TEST_F(MappedFileDeathTest, AllocateTypeRejectsOverflow) {
+  constexpr size_t kOverflowCount =
+      std::numeric_limits<size_t>::max() / sizeof(uint64_t) + 1;
+  EXPECT_DEATH((void)MappedFile::AllocateType<uint64_t>(kOverflowCount), "");
+}
+#endif
 
 }  // namespace
 }  // namespace fst
