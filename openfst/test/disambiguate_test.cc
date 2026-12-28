@@ -263,5 +263,49 @@ TEST_F(DisambiguateTest, DisambiguateWithEpsilons) {
   }
 }
 
+TEST(DisambiguatePruneTest, PruneToEmptyAndPartial) {
+  // Build an ambiguous tropical acceptor with two paths on label 1:
+  //   0 --(1/1.0)--> 1 --(2/1.0)--> 3 (final)
+  //   0 --(1/5.0)--> 2 --(2/5.0)--> 3 (final)
+  StdVectorFst ifst;
+  for (int i = 0; i < 4; ++i) ifst.AddState();
+  ifst.SetStart(0);
+  ifst.SetFinal(3, StdArc::Weight::One());
+  ifst.AddArc(0, StdArc(1, 1, StdArc::Weight(1.0F), 1));
+  ifst.AddArc(1, StdArc(2, 2, StdArc::Weight(1.0F), 3));
+  ifst.AddArc(0, StdArc(1, 1, StdArc::Weight(5.0F), 2));
+  ifst.AddArc(2, StdArc(2, 2, StdArc::Weight(5.0F), 3));
+
+  // Empty FST with a pruning threshold produces an empty state_map
+  // (max_new_s == kNoStateId).
+  {
+    StdVectorFst empty_ifst;
+    StdVectorFst ofst;
+    DisambiguateOptions<StdArc> opts(kDelta, StdArc::Weight(1.0F));
+    Disambiguate(empty_ifst, &ofst, opts);
+    EXPECT_TRUE(Verify(ofst));
+    EXPECT_EQ(ofst.NumStates(), 0);
+  }
+
+  // state_threshold = 0 causes Prune to return early with an empty state_map,
+  // leaving max_new_s == kNoStateId.
+  {
+    StdVectorFst ofst;
+    DisambiguateOptions<StdArc> opts(kDelta, StdArc::Weight::Zero(), /*n=*/0);
+    Disambiguate(ifst, &ofst, opts);
+    EXPECT_TRUE(Verify(ofst));
+    EXPECT_EQ(ofst.NumStates(), 0);
+  }
+
+  // Weight threshold keeps only the lower-weight path and disambiguates it.
+  {
+    StdVectorFst ofst;
+    DisambiguateOptions<StdArc> opts(kDelta, StdArc::Weight(1.0F));
+    Disambiguate(ifst, &ofst, opts);
+    EXPECT_TRUE(Verify(ofst));
+    EXPECT_GT(ofst.NumStates(), 0);
+  }
+}
+
 }  // namespace
 }  // namespace fst

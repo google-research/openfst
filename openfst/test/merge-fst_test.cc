@@ -14,15 +14,21 @@
 
 #include "openfst/lib/merge-fst.h"
 
+#include <limits>
 #include <memory>
+#include <sstream>
 #include <vector>
 
 #include "openfst/compat/file_path.h"
 #include "gtest/gtest.h"
+#include "absl/base/options.h"
 #include "absl/container/flat_hash_map.h"
+#include "absl/flags/flag.h"
+#include "absl/flags/reflection.h"
 #include "openfst/lib/arc.h"
 #include "openfst/lib/equal.h"
 #include "openfst/lib/fst.h"
+#include "openfst/lib/util.h"
 #include "openfst/lib/vector-fst.h"
 #include "openfst/lib/verify.h"
 
@@ -148,6 +154,189 @@ TEST_F(MergeFstTest, VectorMergeFst) {
 TEST_F(MergeFstTest, FixedMergeFst) {
   TestMergeFstType<FixedMergeStateMap<StateId> >();
 }
+
+TEST_F(MergeFstTest, MergeStateMapNegativeStateReturnsNoStateId) {
+  HashMergeStateMap<StateId> hash_mst(state_map_);
+  VectorMergeStateMap<StateId> vect_mst(state_map_, 3);
+  FixedMergeStateMap<StateId> fixd_mst(3, 1);
+  FixedMergeStateMap<StateId> fixe_mst(state_map_, 3);
+  for (const StateId s : {kNoStateId, -2, -100}) {
+    EXPECT_EQ(hash_mst.Find(s), kNoStateId);
+    EXPECT_EQ(vect_mst.Find(s), kNoStateId);
+    EXPECT_EQ(fixd_mst.Find(s), kNoStateId);
+    EXPECT_EQ(fixe_mst.Find(s), kNoStateId);
+  }
+}
+
+TEST_F(MergeFstTest, ReadEmptySecondaryFst) {
+  StdVectorFst empty_secondary;
+  absl::flat_hash_map<StateId, StateId> empty_map;
+  auto verify_roundtrip = [&](auto type_tag) {
+    using M = decltype(type_tag);
+    using MergeFstType = MergeFst<StdArc, M>;
+    MergeFstType merged(primary_fst_, empty_secondary, empty_map);
+    std::stringstream strm;
+    ASSERT_TRUE(merged.Write(strm, FstWriteOptions()));
+    std::unique_ptr<const MergeFstType> read_fst(
+        MergeFstType::Read(strm, FstReadOptions()));
+    ASSERT_NE(read_fst, nullptr);
+    EXPECT_TRUE(Verify(*read_fst));
+    EXPECT_TRUE(Equal(*read_fst, primary_fst_));
+  };
+  verify_roundtrip(HashMergeStateMap<StateId>(empty_map));
+  verify_roundtrip(VectorMergeStateMap<StateId>(empty_map, 3));
+  verify_roundtrip(FixedMergeStateMap<StateId>(empty_map, 3));
+}
+
+TEST_F(MergeFstTest, ReadRejectsNegativeSecondaryNextState) {
+  StdVectorFst bad_secondary;
+  bad_secondary.AddState();
+  bad_secondary.AddArc(0, StdArc(1, 1, Weight::One(), -2));
+  absl::flat_hash_map<StateId, StateId> bad_map{{0, 0}};
+  MergeFst<StdArc, HashMergeStateMap<StateId>> merged(primary_fst_,
+                                                      bad_secondary, bad_map);
+  std::stringstream strm;
+  ASSERT_TRUE(merged.Write(strm, FstWriteOptions()));
+  std::unique_ptr<const MergeFst<StdArc, HashMergeStateMap<StateId>>> read_fst(
+      MergeFst<StdArc, HashMergeStateMap<StateId>>::Read(strm,
+                                                         FstReadOptions()));
+  EXPECT_EQ(read_fst, nullptr);
+}
+
+TEST_F(MergeFstTest, VectorMergeStateMapReadValidation) {
+  // Negative non-kNoStateId entry in states_ must be rejected.
+  {
+    std::stringstream strm;
+    WriteType(strm, std::vector<StateId>{-2});
+    WriteType(strm, StateId{3});
+    WriteType(strm, StateId{1});
+    std::unique_ptr<VectorMergeStateMap<StateId>> m(
+        VectorMergeStateMap<StateId>::Read(strm));
+    EXPECT_EQ(m, nullptr);
+  }
+  // states_.size() > primary_num_states must be rejected.
+  {
+    std::stringstream strm;
+    WriteType(strm, std::vector<StateId>{0, kNoStateId, kNoStateId, 1});
+    WriteType(strm, StateId{3});
+    WriteType(strm, StateId{1});
+    std::unique_ptr<VectorMergeStateMap<StateId>> m(
+        VectorMergeStateMap<StateId>::Read(strm));
+    EXPECT_EQ(m, nullptr);
+  }
+}
+
+TEST_F(MergeFstTest, ReadRejectsOutOfRangeHeaderAndStateMap) {
+  using MergeFstType = MergeFst<StdArc, HashMergeStateMap<StateId>>;
+  // Header num_states larger than primary + secondary must be rejected.
+  {
+    std::stringstream strm;
+    FstHeader hdr;
+    hdr.SetFstType("merge");
+    hdr.SetArcType(StdArc::Type());
+    hdr.SetVersion(1);
+    hdr.SetNumStates(100);
+    ASSERT_TRUE(hdr.Write(strm, ""));
+    HashMergeStateMap<StateId> sm(state_map_);
+    ASSERT_TRUE(sm.Write(strm));
+    FstWriteOptions fopts;
+    fopts.write_header = true;
+    ASSERT_TRUE(primary_fst_.Write(strm, fopts));
+    ASSERT_TRUE(secondary_fst_.Write(strm, fopts));
+    std::unique_ptr<const MergeFstType> read_fst(
+        MergeFstType::Read(strm, FstReadOptions()));
+    EXPECT_EQ(read_fst, nullptr);
+  }
+  // State map pointing past secondary_fst_->NumStates() must be rejected.
+  {
+    std::stringstream strm;
+    FstHeader hdr;
+    hdr.SetFstType("merge");
+    hdr.SetArcType(StdArc::Type());
+    hdr.SetVersion(1);
+    hdr.SetNumStates(4);
+    ASSERT_TRUE(hdr.Write(strm, ""));
+    absl::flat_hash_map<StateId, StateId> bad_map{{0, 0}, {3, 99}};
+    HashMergeStateMap<StateId> sm(bad_map);
+    ASSERT_TRUE(sm.Write(strm));
+    FstWriteOptions fopts;
+    fopts.write_header = true;
+    ASSERT_TRUE(primary_fst_.Write(strm, fopts));
+    ASSERT_TRUE(secondary_fst_.Write(strm, fopts));
+    std::unique_ptr<const MergeFstType> read_fst(
+        MergeFstType::Read(strm, FstReadOptions()));
+    EXPECT_EQ(read_fst, nullptr);
+  }
+}
+
+TEST_F(MergeFstTest, FixedMergeStateMapRejectsInvalidSecondaryState) {
+  absl::FlagSaver flag_saver;
+  absl::SetFlag(&FLAGS_fst_error_fatal, false);
+
+  absl::flat_hash_map<StateId, StateId> bad_map{
+      {3, std::numeric_limits<StateId>::min()}};
+  FixedMergeStateMap<StateId> m(bad_map, 3);
+  EXPECT_EQ(m.Find(0), kNoStateId);
+  EXPECT_EQ(m.Find(-1), kNoStateId);
+
+  // Only merged primary states leave shift == kNoStateId; num_merged_states_
+  // must remain 0 rather than being set to -1.
+  absl::flat_hash_map<StateId, StateId> merged_only{{0, 0}};
+  FixedMergeStateMap<StateId> m2(merged_only, 3);
+  EXPECT_EQ(m2.Find(0), kNoStateId);
+  EXPECT_EQ(m2.Find(3), 0);
+}
+
+TEST_F(MergeFstTest, ArcIteratorPositionAndSeekEdgeCases) {
+  using MergeFstType = MergeFst<StdArc, HashMergeStateMap<StateId>>;
+  MergeFstType merged(primary_fst_, secondary_fst_, state_map_);
+
+  // Primary-only state 1 has 2 arcs and no secondary iterator.
+  ArcIterator<MergeFstType> primary_only(merged, 1);
+  primary_only.Seek(2);
+  EXPECT_TRUE(primary_only.Done());
+  EXPECT_EQ(primary_only.Position(), 2);
+
+  // Merged state 0 has 1 primary arc followed by 1 secondary arc. Seeking into
+  // the secondary portion and then back into primary must reset the secondary
+  // iterator so subsequent Next() calls still visit the secondary arc.
+  ArcIterator<MergeFstType> merged_iter(merged, 0);
+  merged_iter.Seek(1);
+  ASSERT_FALSE(merged_iter.Done());
+  EXPECT_EQ(merged_iter.Value().ilabel, 2);
+  merged_iter.Next();
+  EXPECT_TRUE(merged_iter.Done());
+
+  merged_iter.Seek(0);
+  ASSERT_FALSE(merged_iter.Done());
+  EXPECT_EQ(merged_iter.Value().ilabel, 1);
+  merged_iter.Next();
+  ASSERT_FALSE(merged_iter.Done());
+  EXPECT_EQ(merged_iter.Value().ilabel, 2);
+}
+
+#if defined(GTEST_HAS_DEATH_TEST) &&                  \
+    (!defined(NDEBUG) || ABSL_OPTION_HARDENED == 1 || \
+     ABSL_OPTION_HARDENED == 2)
+using MergeFstDeathTest = MergeFstTest;
+
+TEST_F(MergeFstDeathTest, VectorMergeStateMapRejectsNegativeInput) {
+  absl::flat_hash_map<StateId, StateId> neg_key{{-1, 0}};
+  EXPECT_DEATH((void)VectorMergeStateMap<StateId>(neg_key, 3), "");
+  EXPECT_DEATH((void)VectorMergeStateMap<StateId>(state_map_, -1), "");
+}
+
+TEST_F(MergeFstDeathTest, RejectsNegativeStateId) {
+  using MergeFstType = MergeFst<StdArc, VectorMergeStateMap<StateId>>;
+  MergeFstType merged(primary_fst_, secondary_fst_, state_map_);
+  EXPECT_DEATH((void)merged.Final(kNoStateId), "");
+  EXPECT_DEATH((void)merged.NumArcs(kNoStateId), "");
+  EXPECT_DEATH((void)merged.NumInputEpsilons(-2), "");
+  EXPECT_DEATH((void)merged.NumOutputEpsilons(-2), "");
+  EXPECT_DEATH((void)ArcIterator<StdFst>(merged, kNoStateId), "");
+  EXPECT_DEATH((void)ArcIterator<MergeFstType>(merged, -2), "");
+}
+#endif
 
 }  // namespace
 }  // namespace fst

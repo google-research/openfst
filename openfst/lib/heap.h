@@ -22,10 +22,12 @@
 #ifndef OPENFST_LIB_HEAP_H_
 #define OPENFST_LIB_HEAP_H_
 
+#include <cstddef>
+#include <limits>
 #include <utility>
 #include <vector>
 
-#include "absl/log/check.h"
+#include "absl/base/macros.h"
 
 namespace fst {
 
@@ -53,7 +55,10 @@ class Heap {
 
   // Inserts a value into the heap.
   int Insert(const Value& value) {
-    if (size_ < elements_.size()) {
+    // Keep 2 * (size_ + 1) representable in signed int for Left/Right.
+    ABSL_HARDENING_ASSERT(size_ >= 0 &&
+                          size_ < std::numeric_limits<int>::max() / 2);
+    if (static_cast<size_t>(size_) < elements_.size()) {
       elements_[size_].value = value;
       pos_[elements_[size_].key] = size_;
     } else {
@@ -69,7 +74,9 @@ class Heap {
   // Once we have the position we can then use the standard heap operations
   // to calculate the parent and child positions.
   void Update(int key, const Value& value) {
+    ABSL_HARDENING_ASSERT(key >= 0 && static_cast<size_t>(key) < pos_.size());
     const auto i = pos_[key];
+    ABSL_HARDENING_ASSERT(i >= 0 && i < size_);
     const bool is_better = comp_(value, elements_[Parent(i)].value);
     elements_[i].value = value;
     if (is_better) {
@@ -81,7 +88,7 @@ class Heap {
 
   // Returns the least value.
   Value Pop() {
-    DCHECK(!Empty());
+    ABSL_HARDENING_ASSERT(!Empty());
     const Value top = elements_.front().value;
     Swap(0, size_ - 1);
     size_--;
@@ -92,14 +99,16 @@ class Heap {
   // Returns the least value w.r.t. the comparison function from the
   // heap.
   const Value& Top() const {
-    DCHECK(!Empty());
+    ABSL_HARDENING_ASSERT(!Empty());
     return elements_.front().value;
   }
 
   // Returns the element for the given key.
   const Value& Get(int key) const {
-    DCHECK_LT(key, pos_.size());
-    return elements_[pos_[key]].value;
+    ABSL_HARDENING_ASSERT(key >= 0 && static_cast<size_t>(key) < pos_.size());
+    const auto i = pos_[key];
+    ABSL_HARDENING_ASSERT(i >= 0 && i < size_);
+    return elements_[i].value;
   }
 
   // Checks if the heap is empty.
@@ -110,6 +119,8 @@ class Heap {
   int Size() const { return size_; }
 
   void Reserve(int size) {
+    ABSL_HARDENING_ASSERT(size >= 0);
+    if (size < 0) return;
     elements_.reserve(size);
     pos_.reserve(size);
   }

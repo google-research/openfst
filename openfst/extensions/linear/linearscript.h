@@ -24,6 +24,7 @@
 #include <tuple>
 #include <vector>
 
+#include "absl/base/macros.h"
 #include "absl/flags/declare.h"
 #include "absl/flags/flag.h"
 #include "absl/log/check.h"
@@ -32,6 +33,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/string_view.h"
+#include "absl/types/span.h"
 #include "openfst/extensions/linear/linear-fst-data-builder.h"
 #include "openfst/extensions/linear/linear-fst-data.h"
 #include "openfst/extensions/linear/linear-fst.h"
@@ -51,8 +53,8 @@ namespace script {
 
 using LinearCompileArgs =
     std::tuple<const std::string&, const std::string&, const std::string&,
-               char**, int, const std::string&, const std::string&,
-               const std::string&, const std::string&>;
+               absl::Span<const char* const>, const std::string&,
+               const std::string&, const std::string&, const std::string&>;
 
 bool ValidateDelimiter();
 
@@ -294,19 +296,18 @@ void AddModel(const std::string& model, SymbolTable* fsyms, SymbolTable* osyms,
 }
 
 void SplitByWhitespace(absl::string_view str, std::vector<std::string>* out);
-int ScanNumClasses(char** models, int models_length);
+int ScanNumClasses(absl::Span<const char* const> models);
 
 template <class Arc>
 void LinearCompileTpl(LinearCompileArgs* args) {
   const std::string& epsilon_symbol = std::get<0>(*args);
   const std::string& unknown_symbol = std::get<1>(*args);
   const std::string& vocab = std::get<2>(*args);
-  char** models = std::get<3>(*args);
-  const int models_length = std::get<4>(*args);
-  const std::string& out = std::get<5>(*args);
-  const std::string& save_isymbols = std::get<6>(*args);
-  const std::string& save_fsymbols = std::get<7>(*args);
-  const std::string& save_osymbols = std::get<8>(*args);
+  const absl::Span<const char* const> models = std::get<3>(*args);
+  const std::string& out = std::get<4>(*args);
+  const std::string& save_isymbols = std::get<5>(*args);
+  const std::string& save_fsymbols = std::get<6>(*args);
+  const std::string& save_osymbols = std::get<7>(*args);
 
   SymbolTable isyms,  // input (e.g. word tokens)
       osyms,          // output (e.g. tags)
@@ -321,21 +322,23 @@ void LinearCompileTpl(LinearCompileArgs* args) {
   VLOG(1) << "end-of-sentence label is " << LinearFstData<Arc>::kEndOfSentence;
 
   if (absl::GetFlag(FLAGS_classifier)) {
-    int num_classes = ScanNumClasses(models, models_length);
+    int num_classes = ScanNumClasses(models);
     LinearClassifierFstDataBuilder<Arc> builder(num_classes, &isyms, &fsyms,
                                                 &osyms);
 
     AddVocab(vocab, &isyms, &fsyms, &osyms, &builder);
-    for (int i = 0; i < models_length; ++i) {
-      AddModel(models[i], &fsyms, &osyms, &builder);
+    for (const char* model : models) {
+      ABSL_HARDENING_ASSERT(model != nullptr);
+      AddModel(model, &fsyms, &osyms, &builder);
     }
     LinearClassifierFst<Arc> fst(builder.Dump(), num_classes, &isyms, &osyms);
     fst.Write(out);
   } else {
     LinearFstDataBuilder<Arc> builder(&isyms, &fsyms, &osyms);
     AddVocab(vocab, &isyms, &fsyms, &osyms, &builder);
-    for (int i = 0; i < models_length; ++i) {
-      AddModel(models[i], &fsyms, &osyms, &builder);
+    for (const char* model : models) {
+      ABSL_HARDENING_ASSERT(model != nullptr);
+      AddModel(model, &fsyms, &osyms, &builder);
     }
     LinearTaggerFst<Arc> fst(builder.Dump(), &isyms, &osyms);
     fst.Write(out);
@@ -349,7 +352,7 @@ void LinearCompileTpl(LinearCompileArgs* args) {
 void LinearCompile(const std::string& arc_type,
                    const std::string& epsilon_symbol,
                    const std::string& unknown_symbol, const std::string& vocab,
-                   char** models, int models_len, const std::string& out,
+                   absl::Span<const char* const> models, const std::string& out,
                    const std::string& save_isymbols,
                    const std::string& save_fsymbols,
                    const std::string& save_osymbols);

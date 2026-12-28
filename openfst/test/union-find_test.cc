@@ -23,11 +23,13 @@
 #include "openfst/lib/union-find.h"
 
 #include <cstdint>
+#include <limits>
 #include <random>
 #include <set>
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "absl/base/options.h"
 #include "openfst/compat/seed_sequences.h"
 #include "absl/random/random.h"
 #include "benchmark/benchmark.h"
@@ -180,6 +182,44 @@ TEST(UnionFindPathTest, FindSetCorrectlyUpdatesRootForAllElementsInAPath) {
   EXPECT_EQ(forest.Parent(12), 3);
   EXPECT_EQ(forest.Parent(8), 3);
 }
+
+TEST_F(UnionFindTest, NegativeFindSetReturnsFail) {
+  UnionFind uf(4, -1);
+  uf.MakeAllSet(4);
+  EXPECT_EQ(uf.FindSet(-1), -1);
+  EXPECT_EQ(uf.FindSet(-2), -1);
+  EXPECT_EQ(uf.FindSet(-100), -1);
+  EXPECT_EQ(uf.FindSet(4), -1);
+}
+
+TEST_F(UnionFindTest, UnsignedTypeWorks) {
+  constexpr uint32_t kFail = std::numeric_limits<uint32_t>::max();
+  fst::UnionFind<uint32_t> uf(0, kFail);
+  EXPECT_EQ(uf.FindSet(0), kFail);
+  uf.MakeSet(0);
+  uf.MakeSet(3);
+  uf.Union(0, 3);
+  EXPECT_EQ(uf.FindSet(0), uf.FindSet(3));
+  EXPECT_EQ(uf.FindSet(2), kFail);
+}
+
+#if defined(GTEST_HAS_DEATH_TEST) &&                  \
+    (!defined(NDEBUG) || ABSL_OPTION_HARDENED == 1 || \
+     ABSL_OPTION_HARDENED == 2)
+using UnionFindDeathTest = UnionFindTest;
+
+TEST_F(UnionFindDeathTest, RejectsNegativeAndUninitializedArguments) {
+  EXPECT_DEATH((void)UnionFind(-1, -1), "");
+  UnionFind uf(2, -1);
+  uf.MakeSet(0);
+  EXPECT_DEATH((void)uf.MakeSet(-1), "");
+  EXPECT_DEATH(uf.MakeAllSet(-1), "");
+  EXPECT_DEATH((void)uf.Parent(-1), "");
+  EXPECT_DEATH((void)uf.Parent(2), "");
+  EXPECT_DEATH(uf.Union(0, 1), "");
+  EXPECT_DEATH(uf.Union(1, 1), "");
+}
+#endif
 
 namespace {
 

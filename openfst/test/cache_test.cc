@@ -19,8 +19,12 @@
 
 #include "openfst/lib/cache.h"
 
+#include <limits>
+
 #include "gtest/gtest.h"
+#include "absl/base/options.h"
 #include "openfst/lib/arc.h"
+#include "openfst/lib/fst.h"
 
 namespace fst {
 namespace {
@@ -212,6 +216,61 @@ TEST_F(CacheTest, DefaultCacheStoreTest) {
   FirstTest<CacheStore>();
   GCTest<CacheStore>();
 }
+
+TEST_F(CacheTest, VectorCacheStoreNegativeStateReturnsNull) {
+  VectorCacheStore<State> store(CacheOptions(/*gc=*/false, kMinCacheSize));
+  EXPECT_FALSE(store.InBounds(kNoStateId));
+  EXPECT_FALSE(store.InBounds(-2));
+  EXPECT_EQ(store.GetState(kNoStateId), nullptr);
+  EXPECT_EQ(store.GetState(-2), nullptr);
+
+  ASSERT_NE(store.GetMutableState(0), nullptr);
+  EXPECT_FALSE(store.InBounds(kNoStateId));
+  EXPECT_EQ(store.GetState(kNoStateId), nullptr);
+  EXPECT_EQ(store.GetState(-2), nullptr);
+}
+
+TEST_F(CacheTest, FirstCacheStoreNegativeAndMaxStateReturnsNull) {
+  using CacheStore = FirstCacheStore<VectorCacheStore<State>>;
+  CacheStore store(CacheOptions(/*gc=*/true, 0));
+  EXPECT_EQ(store.GetState(kNoStateId), nullptr);
+  EXPECT_EQ(store.GetState(-2), nullptr);
+  EXPECT_EQ(store.GetState(std::numeric_limits<StateId>::max()), nullptr);
+
+  // Once slot 0 holds a cached state, GetState(kNoStateId) must still return
+  // nullptr rather than aliasing store_ slot 0 via s + 1 == 0.
+  ASSERT_NE(store.GetMutableState(5), nullptr);
+  EXPECT_EQ(store.GetState(kNoStateId), nullptr);
+  EXPECT_EQ(store.GetState(-2), nullptr);
+  EXPECT_EQ(store.GetState(std::numeric_limits<StateId>::max()), nullptr);
+}
+
+#if defined(GTEST_HAS_DEATH_TEST) &&                  \
+    (!defined(NDEBUG) || ABSL_OPTION_HARDENED == 1 || \
+     ABSL_OPTION_HARDENED == 2)
+using CacheDeathTest = CacheTest;
+
+TEST_F(CacheDeathTest, VectorCacheStoreGetMutableStateRejectsNegative) {
+  VectorCacheStore<State> store(CacheOptions(/*gc=*/false, kMinCacheSize));
+  ASSERT_NE(store.GetMutableState(0), nullptr);
+  EXPECT_DEATH((void)store.GetMutableState(kNoStateId), "");
+  EXPECT_DEATH((void)store.GetMutableState(-2), "");
+}
+
+TEST_F(CacheDeathTest, FirstCacheStoreGetMutableStateRejectsNegativeAndMax) {
+  using CacheStore = FirstCacheStore<VectorCacheStore<State>>;
+  CacheStore store(CacheOptions(/*gc=*/false, kMinCacheSize));
+  EXPECT_DEATH((void)store.GetMutableState(kNoStateId), "");
+  EXPECT_DEATH((void)store.GetMutableState(-2), "");
+  EXPECT_DEATH((void)store.GetMutableState(std::numeric_limits<StateId>::max()),
+               "");
+
+  CacheStore gc_store(CacheOptions(/*gc=*/true, 0));
+  EXPECT_DEATH((void)gc_store.GetMutableState(kNoStateId), "");
+  EXPECT_DEATH(
+      (void)gc_store.GetMutableState(std::numeric_limits<StateId>::max()), "");
+}
+#endif
 
 }  // namespace
 }  // namespace fst
