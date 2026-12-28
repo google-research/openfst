@@ -44,11 +44,14 @@
 #define OPENFST_LIB_EXPANDER_CACHE_H_
 
 #include <cstddef>
+#include <cstdint>
 #include <deque>
+#include <limits>
 #include <memory>
 #include <utility>
 #include <vector>
 
+#include "absl/base/macros.h"
 #include "absl/container/flat_hash_map.h"
 #include "openfst/lib/fst.h"
 
@@ -253,10 +256,15 @@ class VectorExpanderCache {
     return *this;
   }
 
+  // Requires `0 <= state_id < std::numeric_limits<size_t>::max()`.
   template <class Expander>
   State* FindOrExpand(Expander& expander, StateId state_id) {
-    if (state_id >= vec_.size()) vec_.resize(state_id + 1);
-    auto** slot = &vec_[state_id];
+    ABSL_HARDENING_ASSERT(state_id >= 0);
+    ABSL_HARDENING_ASSERT(static_cast<uint64_t>(state_id) <
+                          std::numeric_limits<size_t>::max());
+    const size_t idx = static_cast<size_t>(state_id);
+    if (idx >= vec_.size()) vec_.resize(idx + 1);
+    auto** slot = &vec_[idx];
     if (*slot == nullptr) {
       states_.emplace_back();
       *slot = &states_.back();
