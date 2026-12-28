@@ -24,8 +24,10 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/macros.h"
 #include "absl/log/check.h"
 #include "absl/numeric/bits.h"
+#include "absl/types/span.h"
 #include "openfst/extensions/ngram/nthbit.h"
 
 namespace fst {
@@ -38,7 +40,7 @@ constexpr std::array<uint64_t, 64> LowBitsMasks() {
 constexpr std::array<uint64_t, 64> kLowBitsMasks = LowBitsMasks();
 
 size_t BitmapIndex::Rank1(size_t end) const {
-  DCHECK_LE(end, Bits());
+  ABSL_HARDENING_ASSERT(end <= Bits());
   // TODO: Remove nullptr support and this special case.
   if (end == 0) return 0;
   // Without this special case, we'd go past the end. It's questionable
@@ -240,14 +242,16 @@ uint32_t BitmapIndex::GetIndexOnesCount(size_t array_index) const {
                           array_index % kUnitsPerRankIndexEntry);
 }
 
-void BitmapIndex::BuildIndex(const uint64_t* bits, size_t num_bits,
+void BitmapIndex::BuildIndex(absl::Span<const uint64_t> bits, size_t num_bits,
                              bool enable_select_0_index,
                              bool enable_select_1_index) {
   // Absolute counts are uint32s, so this is the most *set* bits we support
   // for now. Just check the number of *input* bits is less than this
   // to keep things simple.
-  DCHECK_LT(num_bits, uint64_t{1} << 32);
-  bits_ = bits;
+  ABSL_HARDENING_ASSERT(num_bits < (uint64_t{1} << 32));
+  const size_t kArraySize = StorageSize(num_bits);
+  ABSL_HARDENING_ASSERT(bits.size() >= kArraySize);
+  bits_ = bits.first(kArraySize);
   num_bits_ = num_bits;
   rank_index_.clear();
   rank_index_.resize(rank_index_size());
@@ -263,19 +267,18 @@ void BitmapIndex::BuildIndex(const uint64_t* bits, size_t num_bits,
     select_1_index_.reserve(num_bits / (2 * kBitsPerSelect1Block) + 1);
   }
 
-  const size_t kArraySize = ArraySize();
   uint32_t ones_count = 0;
   uint32_t zeros_count = 0;
   for (uint32_t word_index = 0; word_index < kArraySize; word_index += 8) {
     const uint64_t word[8] = {
-        bits[word_index],
-        (word_index + 1 < kArraySize) ? bits[word_index + 1] : 0,
-        (word_index + 2 < kArraySize) ? bits[word_index + 2] : 0,
-        (word_index + 3 < kArraySize) ? bits[word_index + 3] : 0,
-        (word_index + 4 < kArraySize) ? bits[word_index + 4] : 0,
-        (word_index + 5 < kArraySize) ? bits[word_index + 5] : 0,
-        (word_index + 6 < kArraySize) ? bits[word_index + 6] : 0,
-        (word_index + 7 < kArraySize) ? bits[word_index + 7] : 0,
+        bits_[word_index],
+        (word_index + 1 < kArraySize) ? bits_[word_index + 1] : 0,
+        (word_index + 2 < kArraySize) ? bits_[word_index + 2] : 0,
+        (word_index + 3 < kArraySize) ? bits_[word_index + 3] : 0,
+        (word_index + 4 < kArraySize) ? bits_[word_index + 4] : 0,
+        (word_index + 5 < kArraySize) ? bits_[word_index + 5] : 0,
+        (word_index + 6 < kArraySize) ? bits_[word_index + 6] : 0,
+        (word_index + 7 < kArraySize) ? bits_[word_index + 7] : 0,
     };
 
     const int word_ones_count[8] = {
