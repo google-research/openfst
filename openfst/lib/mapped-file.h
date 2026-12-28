@@ -19,13 +19,10 @@
 #define OPENFST_LIB_MAPPED_FILE_H_
 
 #include <cstddef>
-#include <cstdint>
 #include <istream>
-#include <limits>
 #include <string>
 
 #include "absl/base/attributes.h"
-#include "absl/base/macros.h"
 #include "absl/base/nullability.h"
 #include "absl/types/span.h"
 #ifdef _WIN32
@@ -69,14 +66,10 @@ class MappedFile {
   // `size()` to be a multiple of `sizeof(T)` and `data()` to be aligned to
   // `alignof(T)`.
   template <typename T>
-  absl::Span<const T> AsSpan() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
-    const size_t n = size();
-    if (n == 0) return {};
-    ABSL_HARDENING_ASSERT(n % sizeof(T) == 0);
-    ABSL_HARDENING_ASSERT(
-        reinterpret_cast<uintptr_t>(region_.data) % alignof(T) == 0);
-    return absl::MakeConstSpan(static_cast<const T*>(region_.data),
-                               n / sizeof(T));
+  ABSL_ATTRIBUTE_ALWAYS_INLINE absl::Span<const T> AsSpan() const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    const RawConstSpan s = CheckedSpan(sizeof(T), alignof(T));
+    return absl::MakeConstSpan(static_cast<const T*>(s.data), s.count);
   }
 
   // Returns a typed writable view of an allocated region. Requires that the
@@ -84,10 +77,10 @@ class MappedFile {
   // `size()` is a multiple of `sizeof(T)` and `data()` is aligned to
   // `alignof(T)`.
   template <typename T>
-  absl::Span<T> AsMutableSpan() ABSL_ATTRIBUTE_LIFETIME_BOUND {
-    ABSL_HARDENING_ASSERT(!is_mmap());
-    const absl::Span<const T> s = AsSpan<T>();
-    return absl::MakeSpan(const_cast<T*>(s.data()), s.size());
+  ABSL_ATTRIBUTE_ALWAYS_INLINE absl::Span<T> AsMutableSpan()
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    const RawMutableSpan s = CheckedMutableSpan(sizeof(T), alignof(T));
+    return absl::MakeSpan(static_cast<T*>(s.data), s.count);
   }
 
   // Returns a MappedFile object that contains the contents of the input stream
@@ -117,10 +110,8 @@ class MappedFile {
   // This is RECOMMENDED FOR INTERNAL USE ONLY as it may change in future
   // releases.
   template <typename T>
-  static MappedFile* AllocateType(size_t count) {
-    ABSL_HARDENING_ASSERT(count <=
-                          std::numeric_limits<size_t>::max() / sizeof(T));
-    return Allocate(sizeof(T) * count, alignof(T));
+  ABSL_ATTRIBUTE_ALWAYS_INLINE static MappedFile* AllocateType(size_t count) {
+    return AllocateElements(count, sizeof(T), alignof(T));
   }
 
   // Creates a MappedFile object pointing to a borrowed reference to data. This
@@ -138,9 +129,26 @@ class MappedFile {
   static constexpr size_t kMaxReadChunk = 256 * 1024 * 1024;  // 256 MB.
 
  private:
+  struct RawConstSpan {
+    const void* data;
+    size_t count;
+  };
+  struct RawMutableSpan {
+    void* data;
+    size_t count;
+  };
+
   explicit MappedFile(const MemoryRegion& region);
 
   bool is_mmap() const { return region_.mmap != nullptr && region_.size != 0; }
+
+  // Out-of-line validation helpers shared by all `AsSpan<T>()`,
+  // `AsMutableSpan<T>()`, and `AllocateType<T>()` instantiations to avoid
+  // duplicating hardening checks in every translation unit.
+  RawConstSpan CheckedSpan(size_t elem_size, size_t align) const;
+  RawMutableSpan CheckedMutableSpan(size_t elem_size, size_t align);
+  static MappedFile* AllocateElements(size_t count, size_t elem_size,
+                                      size_t align);
 
   MemoryRegion region_;
   MappedFile(const MappedFile&) = delete;
