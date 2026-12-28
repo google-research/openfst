@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <random>
 #include <tuple>
@@ -27,11 +28,13 @@
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "absl/base/config.h"
 #include "absl/flags/flag.h"
 #include "absl/log/check.h"
 #include "absl/memory/memory.h"
 #include "absl/random/random.h"
 #include "absl/strings/str_cat.h"
+#include "absl/types/span.h"
 #include "benchmark/benchmark.h"
 
 using ::benchmark::State;
@@ -751,6 +754,82 @@ INSTANTIATE_TEST_SUITE_P(
           std::get<0>(info.param) ? "With" : "No", "Select0Index_",
           std::get<1>(info.param) ? "With" : "No", "Select1Index");
     });
+
+TEST_F(BitmapIndexTest, SpanOverloads) {
+  // Empty span with 0 bits.
+  BitmapIndex empty(absl::Span<const uint64_t>{}, 0);
+  EXPECT_EQ(empty.Bits(), 0);
+  EXPECT_EQ(empty.ArraySize(), 0);
+  EXPECT_EQ(empty.GetOnesCount(), 0);
+  EXPECT_EQ(empty.Rank1(0), 0);
+
+  // Span Set/Clear/Get and oversized buffer sliced to StorageSize(num_bits).
+  constexpr size_t kNumBits = 70;
+  std::vector<uint64_t> bits(BitmapIndex::StorageSize(kNumBits) + 2, 0);
+  BitmapIndex::Set(absl::MakeSpan(bits), 0);
+  BitmapIndex::Set(absl::MakeSpan(bits), 63);
+  BitmapIndex::Set(absl::MakeSpan(bits), 69);
+  EXPECT_TRUE(BitmapIndex::Get(absl::MakeConstSpan(bits), 0));
+  EXPECT_TRUE(BitmapIndex::Get(absl::MakeConstSpan(bits), 63));
+  EXPECT_TRUE(BitmapIndex::Get(absl::MakeConstSpan(bits), 69));
+  EXPECT_FALSE(BitmapIndex::Get(absl::MakeConstSpan(bits), 64));
+
+  BitmapIndex::Clear(absl::MakeSpan(bits), 63);
+  EXPECT_FALSE(BitmapIndex::Get(absl::MakeConstSpan(bits), 63));
+
+  BitmapIndex index(bits, kNumBits, /*enable_select_0_index=*/true,
+                    /*enable_select_1_index=*/true);
+  EXPECT_EQ(index.Bits(), kNumBits);
+  EXPECT_EQ(index.ArraySize(), 2);
+  EXPECT_EQ(index.GetOnesCount(), 2);
+  EXPECT_TRUE(index.Get(0));
+  EXPECT_FALSE(index.Get(63));
+  EXPECT_TRUE(index.Get(69));
+  EXPECT_EQ(index.Select1(0), 0);
+  EXPECT_EQ(index.Select1(1), 69);
+  EXPECT_EQ(index.Rank1(70), 2);
+}
+
+TEST_F(BitmapIndexTest, StorageSizeNoOverflow) {
+  EXPECT_EQ(BitmapIndex::StorageSize(0), 0);
+  EXPECT_EQ(BitmapIndex::StorageSize(1), 1);
+  EXPECT_EQ(BitmapIndex::StorageSize(64), 1);
+  EXPECT_EQ(BitmapIndex::StorageSize(65), 2);
+  const size_t max_bits = std::numeric_limits<size_t>::max();
+  EXPECT_EQ(BitmapIndex::StorageSize(max_bits), (max_bits >> 6) + 1);
+}
+
+#if defined(GTEST_HAS_DEATH_TEST) &&                  \
+    (!defined(NDEBUG) || ABSL_OPTION_HARDENED == 1 || \
+     ABSL_OPTION_HARDENED == 2)
+TEST(BitmapIndexDeathTest, BuildIndexRejectsShortSpanAndNullptr) {
+  std::vector<uint64_t> one_word(1, 0);
+  EXPECT_DEATH((BitmapIndex(absl::MakeConstSpan(one_word), 65)), "");
+  EXPECT_DEATH((BitmapIndex(absl::Span<const uint64_t>{}, 1)), "");
+  EXPECT_DEATH((BitmapIndex(static_cast<const uint64_t*>(nullptr), 1)), "");
+  if constexpr (sizeof(size_t) > sizeof(uint32_t)) {
+    EXPECT_DEATH((BitmapIndex(absl::MakeConstSpan(one_word),
+                              static_cast<size_t>(uint64_t{1} << 32))),
+                 "");
+  }
+}
+
+TEST(BitmapIndexDeathTest, OutOfBoundsBitAccesses) {
+  std::vector<uint64_t> bits(1, 0);
+  BitmapIndex index(bits, 10);
+  EXPECT_DEATH((void)index.Get(10), "");
+  EXPECT_DEATH((void)index.Get(64), "");
+  EXPECT_DEATH((void)index.Rank1(11), "");
+  EXPECT_DEATH((void)index.Rank0(11), "");
+
+  EXPECT_DEATH((void)BitmapIndex::Get(absl::MakeConstSpan(bits), 64), "");
+  EXPECT_DEATH(BitmapIndex::Set(absl::MakeSpan(bits), 64), "");
+  EXPECT_DEATH(BitmapIndex::Clear(absl::MakeSpan(bits), 64), "");
+
+  BitmapIndex uninitialized;
+  EXPECT_DEATH((void)uninitialized.GetOnesCount(), "");
+}
+#endif
 
 }  // namespace
 }  // namespace fst
