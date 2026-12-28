@@ -22,6 +22,7 @@
 #include "absl/flags/declare.h"
 #include "absl/flags/flag.h"
 #include "absl/log/flags.h"
+#include "absl/types/span.h"
 #include "openfst/extensions/linear/linearscript.h"
 
 ABSL_DECLARE_FLAG(std::string, arc_type);
@@ -39,15 +40,16 @@ int fstlinear_main(int argc, char** argv) {
   fst::script::ValidateDelimiter();
   fst::script::ValidateEmptySymbol();
 
-  if (argc == 1) {
+  if (argc <= 1) {
     LOG(INFO) << absl::ProgramUsageMessage();
     return 1;
   }
 
   fst::script::LinearCompile(
       absl::GetFlag(FLAGS_arc_type), absl::GetFlag(FLAGS_epsilon_symbol),
-      absl::GetFlag(FLAGS_unknown_symbol), absl::GetFlag(FLAGS_vocab), argv + 1,
-      argc - 1, absl::GetFlag(FLAGS_out), absl::GetFlag(FLAGS_save_isymbols),
+      absl::GetFlag(FLAGS_unknown_symbol), absl::GetFlag(FLAGS_vocab),
+      absl::Span<const char* const>(argv + 1, argc - 1),
+      absl::GetFlag(FLAGS_out), absl::GetFlag(FLAGS_save_isymbols),
       absl::GetFlag(FLAGS_save_fsymbols), absl::GetFlag(FLAGS_save_osymbols));
 
   return 0;

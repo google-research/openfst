@@ -38,10 +38,13 @@
 #include <string>
 #include <utility>
 
+#include "absl/base/attributes.h"
+#include "absl/base/macros.h"
 #include "absl/base/no_destructor.h"
 #include "absl/log/log.h"
 #include "absl/memory/memory.h"
 #include "absl/strings/string_view.h"
+#include "absl/types/span.h"
 #include "openfst/lib/arc.h"
 #include "openfst/lib/cache.h"
 #include "openfst/lib/expanded-fst.h"
@@ -268,15 +271,22 @@ class CompactArcStore {
   // Requires that the CompactArcStore was constructed with a
   // variable out-degree compactor. Requires 0 <= i <= NumStates().
   // By convention, States(NumStates()) == NumCompacts().
-  Unsigned States(ssize_t i) const { return states_[i]; }
+  Unsigned States(ssize_t i) const {
+    ABSL_HARDENING_ASSERT(i >= 0);
+    return states_[static_cast<size_t>(i)];
+  }
 
   // Returns the compacted Element at position i. See class-level comment
   // for further details. Requires 0 <= i < NumCompacts().
   const Element& Compacts(size_t i) const { return compacts_[i]; }
 
+  absl::Span<const Element> Compacts() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return compacts_;
+  }
+
   size_t NumStates() const { return nstates_; }
 
-  size_t NumCompacts() const { return ncompacts_; }
+  size_t NumCompacts() const { return compacts_.size(); }
 
   size_t NumArcs() const { return narcs_; }
 
@@ -296,12 +306,10 @@ class CompactArcStore {
  private:
   std::shared_ptr<MappedFile> states_region_;
   std::shared_ptr<MappedFile> compacts_region_;
-  // Unowned pointer into states_region_.
-  Unsigned* states_ = nullptr;
-  // Unowned pointer into compacts_region_.
-  Element* compacts_ = nullptr;
+  // Unowned views into states_region_ and compacts_region_.
+  absl::Span<const Unsigned> states_;
+  absl::Span<const Element> compacts_;
   size_t nstates_ = 0;
-  size_t ncompacts_ = 0;
   size_t narcs_ = 0;
   ssize_t start_ = kNoStateId;
   bool error_ = false;
@@ -323,7 +331,9 @@ CompactArcStore<Element, Unsigned>::CompactArcStore(
     narcs_ += fst.NumArcs(s);
     if (fst.Final(s) != Weight::Zero()) ++nfinals;
   }
-  if (nstates_ > max_states) {
+  if (nstates_ > max_states ||
+      (arc_compactor.Size() == -1 &&
+       nstates_ > std::numeric_limits<size_t>::max() / sizeof(Unsigned) - 1)) {
     FSTERROR() << "CompactArcStore: Number of states " << nstates_
                << " exceeds maximum " << max_states << " for state ID type";
     error_ = true;
@@ -332,60 +342,98 @@ CompactArcStore<Element, Unsigned>::CompactArcStore(
     start_ = kNoStateId;
     return;
   }
+  constexpr uint64_t kMaxCompacts =
+      std::min<uint64_t>(kMaxArcs, std::numeric_limits<size_t>::max());
+  uint64_t ncompacts = 0;
   if (arc_compactor.Size() == -1) {
-    ncompacts_ = narcs_ + nfinals;
+    if (narcs_ > kMaxCompacts || nfinals > kMaxCompacts - narcs_) {
+      FSTERROR() << "CompactArcStore: Number of compacts exceeds maximum "
+                 << kMaxArcs << " for index type";
+      error_ = true;
+      nstates_ = 0;
+      narcs_ = 0;
+      start_ = kNoStateId;
+      return;
+    }
+    ncompacts = static_cast<uint64_t>(narcs_) + nfinals;
   } else {
-    ncompacts_ = nstates_ * arc_compactor.Size();
-    if ((narcs_ + nfinals) != ncompacts_) {
+    if (arc_compactor.Size() < 0 ||
+        (arc_compactor.Size() > 0 &&
+         nstates_ > kMaxCompacts / arc_compactor.Size())) {
+      FSTERROR() << "CompactArcStore: Number of compacts exceeds maximum "
+                 << kMaxArcs << " for index type";
+      error_ = true;
+      nstates_ = 0;
+      narcs_ = 0;
+      start_ = kNoStateId;
+      return;
+    }
+    ncompacts = static_cast<uint64_t>(nstates_) * arc_compactor.Size();
+    if (narcs_ > ncompacts || nfinals != ncompacts - narcs_) {
       FSTERROR() << "CompactArcStore: ArcCompactor incompatible with FST";
       error_ = true;
+      nstates_ = 0;
+      narcs_ = 0;
+      start_ = kNoStateId;
       return;
     }
   }
-  if (ncompacts_ > kMaxArcs) {
-    FSTERROR() << "CompactArcStore: Number of compacts " << ncompacts_
+  if (ncompacts > kMaxArcs ||
+      ncompacts > std::numeric_limits<size_t>::max() / sizeof(Element)) {
+    FSTERROR() << "CompactArcStore: Number of compacts " << ncompacts
                << " exceeds maximum " << kMaxArcs << " for index type";
     error_ = true;
     nstates_ = 0;
-    ncompacts_ = 0;
     narcs_ = 0;
     start_ = kNoStateId;
     return;
   }
+  absl::Span<Unsigned> states;
   if (arc_compactor.Size() == -1) {
-    states_region_ = absl::WrapUnique(MappedFile::Allocate(
-        sizeof(states_[0]) * (nstates_ + 1), alignof(decltype(states_[0]))));
-    states_ = static_cast<Unsigned*>(states_region_->mutable_data());
-    states_[nstates_] = ncompacts_;
-  } else {
-    states_ = nullptr;
+    states_region_ =
+        absl::WrapUnique(MappedFile::AllocateType<Unsigned>(nstates_ + 1));
+    states = states_region_->template AsMutableSpan<Unsigned>();
+    states[nstates_] = static_cast<Unsigned>(ncompacts);
   }
-  compacts_region_ = absl::WrapUnique(MappedFile::Allocate(
-      sizeof(compacts_[0]) * ncompacts_, alignof(decltype(compacts_[0]))));
-  compacts_ = static_cast<Element*>(compacts_region_->mutable_data());
+  compacts_region_ = absl::WrapUnique(
+      MappedFile::AllocateType<Element>(static_cast<size_t>(ncompacts)));
+  absl::Span<Element> compacts =
+      compacts_region_->template AsMutableSpan<Element>();
   size_t pos = 0;
   size_t fpos = 0;
   for (size_t s = 0; s < nstates_; ++s) {
     fpos = pos;
-    if (arc_compactor.Size() == -1) states_[s] = pos;
+    if (arc_compactor.Size() == -1) states[s] = pos;
     if (fst.Final(s) != Weight::Zero()) {
-      compacts_[pos++] = arc_compactor.Compact(
+      compacts[pos++] = arc_compactor.Compact(
           s, Arc(kNoLabel, kNoLabel, fst.Final(s), kNoStateId));
     }
     for (ArcIterator<Fst<Arc>> aiter(fst, s); !aiter.Done(); aiter.Next()) {
-      compacts_[pos++] = arc_compactor.Compact(s, aiter.Value());
+      compacts[pos++] = arc_compactor.Compact(s, aiter.Value());
     }
     if ((arc_compactor.Size() != -1) && (pos != fpos + arc_compactor.Size())) {
       FSTERROR() << "CompactArcStore: ArcCompactor incompatible with FST";
       error_ = true;
+      nstates_ = 0;
+      narcs_ = 0;
+      start_ = kNoStateId;
+      states_region_.reset();
+      compacts_region_.reset();
       return;
     }
   }
-  if (pos != ncompacts_) {
+  if (pos != ncompacts) {
     FSTERROR() << "CompactArcStore: ArcCompactor incompatible with FST";
     error_ = true;
+    nstates_ = 0;
+    narcs_ = 0;
+    start_ = kNoStateId;
+    states_region_.reset();
+    compacts_region_.reset();
     return;
   }
+  states_ = states;
+  compacts_ = compacts;
 }
 
 template <class Element, class Unsigned>
@@ -397,57 +445,59 @@ CompactArcStore<Element, Unsigned>::CompactArcStore(
   using StateId = typename Arc::StateId;
   using Weight = typename Arc::Weight;
   constexpr uint64_t max_states = internal::MaxFstCount<StateId>();
+  size_t ncompacts = 0;
   if (arc_compactor.Size() != -1) {
-    ncompacts_ = std::distance(begin, end);
+    ncompacts = std::distance(begin, end);
     if (arc_compactor.Size() == 1) {
       // For strings, allows implicit final weight. Empty input is the empty
       // string.
-      if (ncompacts_ == 0) {
-        ++ncompacts_;
+      if (ncompacts == 0) {
+        ++ncompacts;
       } else {
         const auto arc =
-            arc_compactor.Expand(ncompacts_ - 1, *(begin + (ncompacts_ - 1)));
-        if (arc.ilabel != kNoLabel) ++ncompacts_;
+            arc_compactor.Expand(ncompacts - 1, *(begin + (ncompacts - 1)));
+        if (arc.ilabel != kNoLabel) ++ncompacts;
       }
     }
-    if (ncompacts_ % arc_compactor.Size()) {
+    if (ncompacts % arc_compactor.Size()) {
       FSTERROR() << "CompactArcStore: Size of input container incompatible"
                  << " with arc compactor";
       error_ = true;
       return;
     }
-    if (ncompacts_ == 0) return;
-    nstates_ = ncompacts_ / arc_compactor.Size();
+    if (ncompacts == 0) return;
+    nstates_ = ncompacts / arc_compactor.Size();
     if (nstates_ > max_states) {
       FSTERROR() << "CompactArcStore: Number of states " << nstates_
                  << " exceeds maximum " << max_states << " for state ID type";
       error_ = true;
       nstates_ = 0;
-      ncompacts_ = 0;
       return;
     }
-    if (ncompacts_ > kMaxArcs) {
-      FSTERROR() << "CompactArcStore: Number of compacts " << ncompacts_
+    if (ncompacts > kMaxArcs ||
+        ncompacts > std::numeric_limits<size_t>::max() / sizeof(Element)) {
+      FSTERROR() << "CompactArcStore: Number of compacts " << ncompacts
                  << " exceeds maximum " << kMaxArcs << " for index type";
       error_ = true;
       nstates_ = 0;
-      ncompacts_ = 0;
       return;
     }
     start_ = 0;
-    compacts_region_ = absl::WrapUnique(MappedFile::Allocate(
-        sizeof(compacts_[0]) * ncompacts_, alignof(decltype(compacts_[0]))));
-    compacts_ = static_cast<Element*>(compacts_region_->mutable_data());
+    compacts_region_ =
+        absl::WrapUnique(MappedFile::AllocateType<Element>(ncompacts));
+    absl::Span<Element> compacts =
+        compacts_region_->template AsMutableSpan<Element>();
     size_t i = 0;
     Iterator it = begin;
     for (; it != end; ++it, ++i) {
-      compacts_[i] = *it;
+      compacts[i] = *it;
       if (arc_compactor.Expand(i, *it).ilabel != kNoLabel) ++narcs_;
     }
-    if (i < ncompacts_) {
-      compacts_[i] = arc_compactor.Compact(
+    if (i < ncompacts) {
+      compacts[i] = arc_compactor.Compact(
           i, Arc(kNoLabel, kNoLabel, Weight::One(), kNoStateId));
     }
+    compacts_ = compacts;
   } else {
     if (std::distance(begin, end) == 0) return;
     // Count # of states, arcs and compacts.
@@ -456,54 +506,63 @@ CompactArcStore<Element, Unsigned>::CompactArcStore(
       const auto arc = arc_compactor.Expand(i, *it);
       if (arc.ilabel != kNoLabel) {
         ++narcs_;
-        ++ncompacts_;
+        ++ncompacts;
       } else {
         ++nstates_;
-        if (arc.weight != Weight::Zero()) ++ncompacts_;
+        if (arc.weight != Weight::Zero()) ++ncompacts;
       }
     }
-    if (nstates_ > max_states) {
+    if (nstates_ > max_states ||
+        nstates_ > std::numeric_limits<size_t>::max() / sizeof(Unsigned) - 1) {
       FSTERROR() << "CompactArcStore: Number of states " << nstates_
                  << " exceeds maximum " << max_states << " for state ID type";
       error_ = true;
       nstates_ = 0;
-      ncompacts_ = 0;
       narcs_ = 0;
       return;
     }
-    if (ncompacts_ > kMaxArcs) {
-      FSTERROR() << "CompactArcStore: Number of compacts " << ncompacts_
+    if (ncompacts > kMaxArcs ||
+        ncompacts > std::numeric_limits<size_t>::max() / sizeof(Element)) {
+      FSTERROR() << "CompactArcStore: Number of compacts " << ncompacts
                  << " exceeds maximum " << kMaxArcs << " for index type";
       error_ = true;
       nstates_ = 0;
-      ncompacts_ = 0;
       narcs_ = 0;
       return;
     }
     start_ = 0;
-    compacts_region_ = absl::WrapUnique(MappedFile::Allocate(
-        sizeof(compacts_[0]) * ncompacts_, alignof(decltype(compacts_[0]))));
-    compacts_ = static_cast<Element*>(compacts_region_->mutable_data());
-    states_region_ = absl::WrapUnique(MappedFile::Allocate(
-        sizeof(states_[0]) * (nstates_ + 1), alignof(decltype(states_[0]))));
-    states_ = static_cast<Unsigned*>(states_region_->mutable_data());
-    states_[nstates_] = ncompacts_;
+    compacts_region_ =
+        absl::WrapUnique(MappedFile::AllocateType<Element>(ncompacts));
+    absl::Span<Element> compacts =
+        compacts_region_->template AsMutableSpan<Element>();
+    states_region_ =
+        absl::WrapUnique(MappedFile::AllocateType<Unsigned>(nstates_ + 1));
+    absl::Span<Unsigned> states =
+        states_region_->template AsMutableSpan<Unsigned>();
+    states[nstates_] = ncompacts;
     size_t i = 0;
     size_t s = 0;
     for (it = begin; it != end; ++it) {
       const auto arc = arc_compactor.Expand(i, *it);
       if (arc.ilabel != kNoLabel) {
-        compacts_[i++] = *it;
+        compacts[i++] = *it;
       } else {
-        states_[s++] = i;
-        if (arc.weight != Weight::Zero()) compacts_[i++] = *it;
+        states[s++] = i;
+        if (arc.weight != Weight::Zero()) compacts[i++] = *it;
       }
     }
-    if ((s != nstates_) || (i != ncompacts_)) {
+    if ((s != nstates_) || (i != ncompacts)) {
       FSTERROR() << "CompactArcStore: Ill-formed input container";
       error_ = true;
+      nstates_ = 0;
+      narcs_ = 0;
+      start_ = kNoStateId;
+      states_region_.reset();
+      compacts_region_.reset();
       return;
     }
+    states_ = states;
+    compacts_ = compacts;
   }
 }
 
@@ -536,36 +595,41 @@ CompactArcStore<Element, Unsigned>* CompactArcStore<Element, Unsigned>::Read(
     return nullptr;
   }
   data->narcs_ = hdr.NumArcs();
+  uint64_t ncompacts = 0;
   if (arc_compactor.Size() == -1) {
+    if (data->nstates_ >
+        std::numeric_limits<size_t>::max() / sizeof(Unsigned) - 1) {
+      LOG(ERROR) << "CompactArcStore::Read: States byte size overflow for "
+                 << opts.source;
+      return nullptr;
+    }
     if ((hdr.GetFlags() & FstHeader::IS_ALIGNED) && !AlignInput(strm)) {
       LOG(ERROR) << "CompactArcStore::Read: Alignment failed: " << opts.source;
       return nullptr;
     }
-    auto b = (data->nstates_ + 1) * sizeof(Unsigned);
-    data->states_region_.reset(MappedFile::Map(
-        strm, opts.mode == FstReadOptions::MAP, opts.source, b));
+    data->states_region_.reset(
+        MappedFile::MapType<Unsigned>(strm, opts.mode == FstReadOptions::MAP,
+                                      opts.source, data->nstates_ + 1));
     if (!strm || !data->states_region_) {
       LOG(ERROR) << "CompactArcStore::Read: Read failed: " << opts.source;
       return nullptr;
     }
-    data->states_ =
-        static_cast<Unsigned*>(data->states_region_->mutable_data());
-    data->ncompacts_ = data->states_[data->nstates_];
+    data->states_ = data->states_region_->template AsSpan<Unsigned>();
+    ncompacts = data->states_[data->nstates_];
     if (data->states_[0] != 0) {
       LOG(ERROR) << "CompactArcStore::Read: Invalid first state offset: "
                  << data->states_[0] << " for " << opts.source;
       return nullptr;
     }
-    if (data->ncompacts_ > kMaxArcs) {
+    if (ncompacts > kMaxArcs) {
       LOG(ERROR) << "CompactArcStore::Read: Invalid number of compacts: "
-                 << data->ncompacts_ << " > " << kMaxArcs << " for "
-                 << opts.source;
+                 << ncompacts << " > " << kMaxArcs << " for " << opts.source;
       return nullptr;
     }
-    if (data->ncompacts_ < data->narcs_) {
-      LOG(ERROR) << "CompactArcStore::Read: Number of compacts "
-                 << data->ncompacts_ << " < number of arcs " << data->narcs_
-                 << " for " << opts.source;
+    if (ncompacts < data->narcs_) {
+      LOG(ERROR) << "CompactArcStore::Read: Number of compacts " << ncompacts
+                 << " < number of arcs " << data->narcs_ << " for "
+                 << opts.source;
       return nullptr;
     }
     for (size_t s = 0; s < data->nstates_; ++s) {
@@ -577,49 +641,57 @@ CompactArcStore<Element, Unsigned>* CompactArcStore<Element, Unsigned>::Read(
       }
     }
   } else {
-    data->states_ = nullptr;
-    if (arc_compactor.Size() > 0 &&
-        data->nstates_ > kMaxArcs / arc_compactor.Size()) {
+    constexpr uint64_t kMaxCompacts =
+        std::min<uint64_t>(kMaxArcs, std::numeric_limits<size_t>::max());
+    if (arc_compactor.Size() < 0 ||
+        (arc_compactor.Size() > 0 &&
+         data->nstates_ > kMaxCompacts / arc_compactor.Size())) {
       LOG(ERROR) << "CompactArcStore::Read: Invalid number of compacts for "
                  << data->nstates_ << " states > " << kMaxArcs << " for "
                  << opts.source;
       return nullptr;
     }
-    data->ncompacts_ = data->nstates_ * arc_compactor.Size();
+    ncompacts = static_cast<uint64_t>(data->nstates_) * arc_compactor.Size();
+  }
+  if (ncompacts > std::numeric_limits<size_t>::max() / sizeof(Element)) {
+    LOG(ERROR) << "CompactArcStore::Read: Compacts byte size overflow for "
+               << opts.source;
+    return nullptr;
   }
   if ((hdr.GetFlags() & FstHeader::IS_ALIGNED) && !AlignInput(strm)) {
     LOG(ERROR) << "CompactArcStore::Read: Alignment failed: " << opts.source;
     return nullptr;
   }
-  size_t b = data->ncompacts_ * sizeof(Element);
-  data->compacts_region_.reset(
-      MappedFile::Map(strm, opts.mode == FstReadOptions::MAP, opts.source, b));
+  data->compacts_region_.reset(MappedFile::MapType<Element>(
+      strm, opts.mode == FstReadOptions::MAP, opts.source,
+      static_cast<size_t>(ncompacts)));
   if (!strm || !data->compacts_region_) {
     LOG(ERROR) << "CompactArcStore::Read: Read failed: " << opts.source;
     return nullptr;
   }
-  data->compacts_ =
-      static_cast<Element*>(data->compacts_region_->mutable_data());
+  data->compacts_ = data->compacts_region_->template AsSpan<Element>();
   return data.release();
 }
 
 template <class Element, class Unsigned>
 bool CompactArcStore<Element, Unsigned>::Write(
     std::ostream& strm, const FstWriteOptions& opts) const {
-  if (states_) {
+  if (!states_.empty()) {
     if (opts.align && !AlignOutput(strm)) {
       LOG(ERROR) << "CompactArcStore::Write: Alignment failed: " << opts.source;
       return false;
     }
-    strm.write(reinterpret_cast<const char*>(states_),
-               (nstates_ + 1) * sizeof(Unsigned));
+    const absl::Span<const char> bytes = states_region_->AsSpan<char>();
+    strm.write(bytes.data(), bytes.size());
   }
   if (opts.align && !AlignOutput(strm)) {
     LOG(ERROR) << "CompactArcStore::Write: Alignment failed: " << opts.source;
     return false;
   }
-  strm.write(reinterpret_cast<const char*>(compacts_),
-             ncompacts_ * sizeof(Element));
+  if (!compacts_.empty()) {
+    const absl::Span<const char> bytes = compacts_region_->AsSpan<char>();
+    strm.write(bytes.data(), bytes.size());
+  }
   strm.flush();
   if (!strm) {
     LOG(ERROR) << "CompactArcStore::Write: Write failed: " << opts.source;
@@ -742,6 +814,7 @@ class CompactArcCompactor {
   size_t NumArcs() const { return compact_store_->NumArcs(); }
 
   void SetState(StateId s, State* state) const {
+    ABSL_HARDENING_ASSERT(s >= 0);
     if (state->GetStateId() != s) state->Set(this, s);
   }
 
@@ -805,13 +878,17 @@ class CompactArcCompactor {
 
  private:
   std::pair<Unsigned, Unsigned> CompactsRange(StateId s) const {
+    ABSL_HARDENING_ASSERT(s >= 0);
+    ABSL_HARDENING_ASSERT(static_cast<uint64_t>(s) <
+                          compact_store_->NumStates());
     std::pair<size_t, size_t> range;
     if (HasFixedOutdegree()) {
-      range.first = s * arc_compactor_->Size();
+      range.first = static_cast<size_t>(s) * arc_compactor_->Size();
       range.second = arc_compactor_->Size();
     } else {
-      range.first = compact_store_->States(s);
-      range.second = compact_store_->States(s + 1) - range.first;
+      const ssize_t idx = static_cast<ssize_t>(s);
+      range.first = compact_store_->States(idx);
+      range.second = compact_store_->States(idx + 1) - range.first;
     }
     return range;
   }
@@ -872,6 +949,7 @@ class CompactArcState {
   size_t NumArcs() const { return range_.second; }
 
   Arc GetArc(size_t i, uint8_t flags) const {
+    ABSL_HARDENING_ASSERT(i < range_.second);
     return compactor_->ComputeArc(s_, range_.first + i, flags);
   }
 
@@ -911,43 +989,43 @@ class CompactArcState<ArcCompactor, U,
 
   Weight Final() const {
     if (!has_final_) return Weight::Zero();
-    return arc_compactor_->Expand(s_, *(compacts_ - 1), kArcWeightValue).weight;
+    return arc_compactor_->Expand(s_, compacts_[0], kArcWeightValue).weight;
   }
 
-  size_t NumArcs() const { return num_arcs_; }
+  size_t NumArcs() const { return compacts_.size() - (has_final_ ? 1 : 0); }
 
   Arc GetArc(size_t i, uint8_t flags) const {
-    return arc_compactor_->Expand(s_, compacts_[i], flags);
+    return arc_compactor_->Expand(s_, compacts_.subspan(has_final_ ? 1 : 0)[i],
+                                  flags);
   }
 
  private:
   void Init(const Compactor* compactor) {
+    ABSL_HARDENING_ASSERT(s_ >= 0);
     const auto* store = compactor->GetCompactStore();
-    U offset;
+    ABSL_HARDENING_ASSERT(static_cast<uint64_t>(s_) < store->NumStates());
+    size_t offset;
+    size_t count;
     if (!compactor->HasFixedOutdegree()) {  // Variable out-degree compactor.
-      offset = store->States(s_);
-      num_arcs_ = store->States(s_ + 1) - offset;
+      const ssize_t s = static_cast<ssize_t>(s_);
+      offset = store->States(s);
+      count = store->States(s + 1) - offset;
     } else {  // Fixed out-degree compactor.
-      offset = s_ * arc_compactor_->Size();
-      num_arcs_ = arc_compactor_->Size();
+      offset = static_cast<size_t>(s_) * arc_compactor_->Size();
+      count = arc_compactor_->Size();
     }
-    if (num_arcs_ > 0) {
-      compacts_ = &(store->Compacts(offset));
-      if (arc_compactor_->Expand(s_, *compacts_, kArcILabelValue).ilabel ==
-          kNoStateId) {
-        ++compacts_;
-        --num_arcs_;
-        has_final_ = true;
-      }
+    compacts_ = store->Compacts().subspan(offset, count);
+    if (!compacts_.empty() &&
+        arc_compactor_->Expand(s_, compacts_[0], kArcILabelValue).ilabel ==
+            kNoLabel) {
+      has_final_ = true;
     }
   }
 
  private:
   const ArcCompactor* arc_compactor_ = nullptr;  // Borrowed reference.
-  const typename ArcCompactor::Element* compacts_ =
-      nullptr;  // Borrowed reference.
+  absl::Span<const typename ArcCompactor::Element> compacts_;
   StateId s_ = kNoStateId;
-  U num_arcs_ = 0;
   bool has_final_ = false;
 };
 
@@ -1066,6 +1144,7 @@ class CompactFstImpl
   }
 
   Weight Final(StateId s) {
+    ABSL_HARDENING_ASSERT(s >= 0 && s < NumStates());
     if (HasFinal(s)) return ImplBase::Final(s);
     compactor_->SetState(s, &state_);
     return state_.Final();
@@ -1077,18 +1156,21 @@ class CompactFstImpl
   }
 
   size_t NumArcs(StateId s) {
+    ABSL_HARDENING_ASSERT(s >= 0 && s < NumStates());
     if (HasArcs(s)) return ImplBase::NumArcs(s);
     compactor_->SetState(s, &state_);
     return state_.NumArcs();
   }
 
   size_t NumInputEpsilons(StateId s) {
+    ABSL_HARDENING_ASSERT(s >= 0 && s < NumStates());
     if (!HasArcs(s) && !Properties(kILabelSorted)) Expand(s);
     if (HasArcs(s)) return ImplBase::NumInputEpsilons(s);
     return CountEpsilons(s, false);
   }
 
   size_t NumOutputEpsilons(StateId s) {
+    ABSL_HARDENING_ASSERT(s >= 0 && s < NumStates());
     if (!HasArcs(s) && !Properties(kOLabelSorted)) Expand(s);
     if (HasArcs(s)) return ImplBase::NumOutputEpsilons(s);
     return CountEpsilons(s, true);
@@ -1147,6 +1229,7 @@ class CompactFstImpl
   }
 
   void InitArcIterator(StateId s, ArcIteratorData<Arc>* data) {
+    ABSL_HARDENING_ASSERT(s >= 0 && s < NumStates());
     if (!HasArcs(s)) Expand(s);
     ImplBase::InitArcIterator(s, data);
   }
@@ -1477,6 +1560,7 @@ class ArcIterator<CompactFst<Arc, Compactor, CacheStore>> {
   bool Done() const { return pos_ >= num_arcs_; }
 
   const Arc& Value() const {
+    ABSL_HARDENING_ASSERT(pos_ < num_arcs_);
     arc_ = state_.GetArc(pos_, flags_);
     return arc_;
   }
