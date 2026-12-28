@@ -30,7 +30,10 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/attributes.h"
+#include "absl/base/macros.h"
 #include "absl/container/flat_hash_map.h"
+#include "absl/types/span.h"
 #include "openfst/lib/expanded-fst.h"
 #include "openfst/lib/float-weight.h"
 #include "openfst/lib/fst.h"
@@ -127,31 +130,26 @@ class LogAccumulator {
   LogAccumulator& operator=(const LogAccumulator&) = delete;
 };
 
-// Interface for shareable data for fast log accumulator copies. Holds pointers
-// to data only, storage is provided by derived classes.
+// Interface for shareable data for fast log accumulator copies. Holds views of
+// data only; storage is provided by derived classes.
 class FastLogAccumulatorData {
  public:
   FastLogAccumulatorData(int arc_limit, int arc_period)
-      : arc_limit_(arc_limit),
-        arc_period_(arc_period),
-        weights_ptr_(nullptr),
-        num_weights_(0),
-        weight_positions_ptr_(nullptr),
-        num_positions_(0) {}
+      : arc_limit_(arc_limit), arc_period_(arc_period) {}
 
   virtual ~FastLogAccumulatorData() = default;
 
-  // Cummulative weight per state for all states s.t. # of arcs > arc_limit_
+  // Cumulative weight per state for all states s.t. # of arcs >= arc_limit_
   // with arcs in order. The first element per state is Log64Weight::Zero().
-  const double* Weights() const { return weights_ptr_; }
+  absl::Span<const double> Weights() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return weights_;
+  }
 
-  int NumWeights() const { return num_weights_; }
-
-  // Maps from state to corresponding beginning weight position in weights_.
-  // osition -1 means no pre-computed weights for that state.
-  const int* WeightPositions() const { return weight_positions_ptr_; }
-
-  int NumPositions() const { return num_positions_; }
+  // Maps from state to corresponding beginning weight position in Weights().
+  // Position -1 means no pre-computed weights for that state.
+  absl::Span<const int> WeightPositions() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return weight_positions_;
+  }
 
   int ArcLimit() const { return arc_limit_; }
 
@@ -166,21 +164,17 @@ class FastLogAccumulatorData {
                        std::vector<int>* weight_positions) = 0;
 
  protected:
-  void Init(int num_weights, const double* weights, int num_positions,
-            const int* weight_positions) {
-    weights_ptr_ = weights;
-    num_weights_ = num_weights;
-    weight_positions_ptr_ = weight_positions;
-    num_positions_ = num_positions;
+  void Init(absl::Span<const double> weights,
+            absl::Span<const int> weight_positions) {
+    weights_ = weights;
+    weight_positions_ = weight_positions;
   }
 
  private:
   const int arc_limit_;
   const int arc_period_;
-  const double* weights_ptr_;
-  int num_weights_;
-  const int* weight_positions_ptr_;
-  int num_positions_;
+  absl::Span<const double> weights_;
+  absl::Span<const int> weight_positions_;
 
   FastLogAccumulatorData(const FastLogAccumulatorData&) = delete;
   FastLogAccumulatorData& operator=(const FastLogAccumulatorData&) = delete;
@@ -199,8 +193,7 @@ class MutableFastLogAccumulatorData : public FastLogAccumulatorData {
                std::vector<int>* weight_positions) override {
     weights_.swap(*weights);
     weight_positions_.swap(*weight_positions);
-    Init(weights_.size(), weights_.data(), weight_positions_.size(),
-         weight_positions_.data());
+    Init(weights_, weight_positions_);
   }
 
  private:
@@ -233,7 +226,6 @@ class FastLogAccumulator {
         arc_period_(arc_period),
         data_(std::make_shared<MutableFastLogAccumulatorData>(arc_limit,
                                                               arc_period)),
-        state_weights_(nullptr),
         error_(false) {}
 
   explicit FastLogAccumulator(std::shared_ptr<FastLogAccumulatorData> data)
@@ -242,7 +234,6 @@ class FastLogAccumulator {
         arc_limit_(data->ArcLimit()),
         arc_period_(data->ArcPeriod()),
         data_(data),
-        state_weights_(nullptr),
         error_(false) {}
 
   FastLogAccumulator(const FastLogAccumulator& acc, bool safe = false)
@@ -251,16 +242,20 @@ class FastLogAccumulator {
         arc_limit_(acc.arc_limit_),
         arc_period_(acc.arc_period_),
         data_(acc.data_),
-        state_weights_(nullptr),
         error_(acc.error_) {}
 
   void SetState(StateId s) {
-    const auto* weights = data_->Weights();
-    const auto* weight_positions = data_->WeightPositions();
-    state_weights_ = nullptr;
-    if (s < data_->NumPositions()) {
-      const auto pos = weight_positions[s];
-      if (pos >= 0) state_weights_ = &(weights[pos]);
+    ABSL_HARDENING_ASSERT(s >= 0);
+    const absl::Span<const double> weights = data_->Weights();
+    const absl::Span<const int> weight_positions = data_->WeightPositions();
+    state_weights_ = {};
+    if (static_cast<size_t>(s) < weight_positions.size()) {
+      const int pos = weight_positions[s];
+      ABSL_HARDENING_ASSERT(pos >= -1);
+      if (pos >= 0) {
+        ABSL_HARDENING_ASSERT(static_cast<size_t>(pos) < weights.size());
+        state_weights_ = weights.subspan(pos);
+      }
     }
   }
 
@@ -275,7 +270,7 @@ class FastLogAccumulator {
     ssize_t index_end = -1;
     ssize_t stored_begin = end;
     ssize_t stored_end = end;
-    if (state_weights_) {
+    if (!state_weights_.empty()) {
       index_begin = begin > 0 ? (begin - 1) / arc_period_ + 1 : 0;
       index_end = end / arc_period_;
       stored_begin = index_begin * arc_period_;
@@ -318,7 +313,7 @@ class FastLogAccumulator {
   template <class FST>
   void Init(const FST& fst, bool copy = false) {
     if (copy || !data_->IsMutable()) return;
-    if (data_->NumPositions() != 0 || arc_limit_ < arc_period_) {
+    if (!data_->WeightPositions().empty() || arc_limit_ < arc_period_) {
       FSTERROR() << "FastLogAccumulator: Initialization error";
       error_ = true;
       return;
@@ -400,7 +395,7 @@ class FastLogAccumulator {
   const ssize_t arc_limit_;   // Minimum number of arcs to pre-compute state.
   const ssize_t arc_period_;  // Saves cumulative weights per arc_period_.
   std::shared_ptr<FastLogAccumulatorData> data_;
-  const double* state_weights_;
+  absl::Span<const double> state_weights_;
   bool error_;
 
   FastLogAccumulator& operator=(const FastLogAccumulator&) = delete;
@@ -514,6 +509,7 @@ class CacheLogAccumulator {
   }
 
   void SetState(StateId s, int depth = 0) {
+    ABSL_HARDENING_ASSERT(s >= 0);
     if (s == s_) return;
     s_ = s;
     if (data_->CacheDisabled() || error_) {
@@ -527,7 +523,9 @@ class CacheLogAccumulator {
       return;
     }
     weights_ = data_->GetWeights(s);
-    if ((weights_ == nullptr) && (fst_->NumArcs(s) >= arc_limit_)) {
+    if ((weights_ == nullptr) &&
+        (arc_limit_ <= 0 ||
+         fst_->NumArcs(s) >= static_cast<size_t>(arc_limit_))) {
       auto weights = std::make_unique<std::vector<double>>();
       weights->reserve(fst_->NumArcs(s) + 1);
       weights->push_back(FloatLimits<double>::PosInfinity());
@@ -542,17 +540,20 @@ class CacheLogAccumulator {
 
   template <class ArcIter>
   Weight Sum(Weight w, ArcIter* aiter, ssize_t begin, ssize_t end) {
+    ABSL_HARDENING_ASSERT(begin >= 0);
+    ABSL_HARDENING_ASSERT(end >= begin);
     if (weights_ == nullptr) {
       auto sum = w;
-      aiter->Seek(begin);
+      aiter->Seek(static_cast<size_t>(begin));
       for (auto pos = begin; pos < end; aiter->Next(), ++pos) {
+        ABSL_HARDENING_ASSERT(!aiter->Done());
         sum = LogPlus(sum, aiter->Value().weight);
       }
       return sum;
     } else {
-      Extend(end, aiter);
-      const auto& f1 = (*weights_)[end];
-      const auto& f2 = (*weights_)[begin];
+      Extend(static_cast<size_t>(end), aiter);
+      const auto& f1 = (*weights_)[static_cast<size_t>(end)];
+      const auto& f2 = (*weights_)[static_cast<size_t>(begin)];
       if (f1 < f2) {
         return LogPlus(w, LogMinus(f1, f2));
       } else {
@@ -577,9 +578,10 @@ class CacheLogAccumulator {
   template <class ArcIter>
   size_t LowerBound(Weight w, ArcIter* aiter) {
     const auto f = to_log_weight_(w).Value();
-    auto pos = aiter->Position();
+    const size_t pos = aiter->Position();
     if (weights_) {
       Extend(fst_->NumArcs(s_), aiter);
+      ABSL_HARDENING_ASSERT(pos < weights_->size());
       return std::lower_bound(weights_->begin() + pos + 1, weights_->end(), f,
                               std::greater<double>()) -
              weights_->begin() - 1;
@@ -642,10 +644,11 @@ class CacheLogAccumulator {
 
   // Extends weights up to index 'end'.
   template <class ArcIter>
-  void Extend(ssize_t end, ArcIter* aiter) {
+  void Extend(size_t end, ArcIter* aiter) {
     if (weights_->size() <= end) {
       for (aiter->Seek(weights_->size() - 1); weights_->size() <= end;
            aiter->Next()) {
+        ABSL_HARDENING_ASSERT(!aiter->Done());
         weights_->push_back(LogPlus(weights_->back(), aiter->Value().weight));
       }
     }
@@ -653,9 +656,9 @@ class CacheLogAccumulator {
 
   const WeightConvert<Weight, Log64Weight> to_log_weight_{};
   const WeightConvert<Log64Weight, Weight> to_weight_{};
-  ssize_t arc_limit_;                    // Minimum # of arcs to cache a state.
-  std::vector<double>* weights_;         // Accumulated weights for cur. state.
-                                         // Pointee owned by `data_`.
+  ssize_t arc_limit_;  // Minimum # of arcs to cache a state.
+  // Accumulated weights for current state. Pointee owned by `data_`.
+  std::vector<double>* weights_ = nullptr;
   std::unique_ptr<const Fst<Arc>> fst_;  // Input FST.
   std::shared_ptr<CacheLogAccumulatorData<Arc>> data_;  // Cache data.
   StateId s_;                                           // Current state.

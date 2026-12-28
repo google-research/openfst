@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "absl/base/options.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/flags/flag.h"
 #include "absl/flags/reflection.h"
@@ -104,6 +105,71 @@ TEST(WriteReadTest, Array) {
   WriteRead(a, &b);
   EXPECT_EQ(a, b);
 }
+
+TEST(WriteReadTest, SpanBatchIO) {
+  // Mutable and const spans of scalars.
+  std::vector<int32_t> src = {10, -20, 30, 40};
+  std::ostringstream out;
+  WriteType(out, absl::MakeConstSpan(src));
+  WriteType(out, absl::MakeSpan(src));
+  // Empty spans are no-ops.
+  WriteType(out, absl::Span<const int32_t>{});
+  WriteType(out, absl::Span<int32_t>{});
+
+  const std::string data = out.str();
+  SpanInStream in(data);
+  std::vector<int32_t> dst1(src.size(), 0);
+  std::vector<int32_t> dst2(src.size(), 0);
+  EXPECT_TRUE(static_cast<bool>(ReadType(in, absl::MakeSpan(dst1))));
+  EXPECT_TRUE(static_cast<bool>(ReadType(in, absl::MakeSpan(dst2))));
+  EXPECT_TRUE(static_cast<bool>(ReadType(in, absl::Span<int32_t>{})));
+  EXPECT_EQ(dst1, src);
+  EXPECT_EQ(dst2, src);
+
+  // Enum span batch I/O.
+  const std::array<EnumClass, 2> enum_src = {EnumClass::kOne, EnumClass::kZero};
+  std::ostringstream enum_out;
+  WriteType(enum_out, absl::MakeConstSpan(enum_src));
+  const std::string enum_data = enum_out.str();
+  SpanInStream enum_in(enum_data);
+  std::array<EnumClass, 2> enum_dst = {EnumClass::kZero, EnumClass::kOne};
+  EXPECT_TRUE(static_cast<bool>(ReadType(enum_in, absl::MakeSpan(enum_dst))));
+  EXPECT_EQ(enum_dst, enum_src);
+
+  // Oversized span counts exceeding std::streamsize fail before touching data.
+  // `dummy` is never dereferenced because the size check short-circuits first.
+  int32_t dummy = 0;
+  constexpr size_t kOverflowCount =
+      static_cast<size_t>(std::numeric_limits<std::streamsize>::max()) /
+          sizeof(int32_t) +
+      1;
+  {
+    std::ostringstream overflow_out;
+    EXPECT_FALSE(static_cast<bool>(
+        WriteType(overflow_out, absl::MakeConstSpan(&dummy, kOverflowCount))));
+    EXPECT_TRUE(overflow_out.fail());
+  }
+  {
+    SpanInStream overflow_in("abcd");
+    EXPECT_FALSE(static_cast<bool>(
+        ReadType(overflow_in, absl::MakeSpan(&dummy, kOverflowCount))));
+    EXPECT_TRUE(overflow_in.fail());
+  }
+}
+
+#if defined(GTEST_HAS_DEATH_TEST) &&                  \
+    (!defined(NDEBUG) || ABSL_OPTION_HARDENED == 1 || \
+     ABSL_OPTION_HARDENED == 2)
+TEST(WriteReadDeathTest, NullPointerWithNonZeroCountAborts) {
+  std::ostringstream out;
+  EXPECT_DEATH((void)WriteType(out, 1, static_cast<const int32_t*>(nullptr)),
+               "");
+  EXPECT_DEATH((void)WriteType(out, absl::Span<const int32_t>(nullptr, 1)), "");
+  std::istringstream in("abcd");
+  EXPECT_DEATH((void)ReadType(in, 1, static_cast<int32_t*>(nullptr)), "");
+  EXPECT_DEATH((void)ReadType(in, absl::Span<int32_t>(nullptr, 1)), "");
+}
+#endif
 
 TEST(WriteReadTest, List) {
   std::list<int> a{10, 20, 30}, b;
@@ -469,14 +535,49 @@ TEST(SpanInStreamTest, Seeking) {
   EXPECT_EQ(in.tellg(), 7);
   EXPECT_EQ(in.get(), '7');
 
-  // Seek out of bounds sets failbit.
+  // Seek out of bounds sets failbit without out-of-bounds pointer arithmetic.
   in.seekg(-1, std::ios_base::beg);
   EXPECT_TRUE(in.fail());
   in.clear();
 
   in.seekg(20, std::ios_base::beg);
   EXPECT_TRUE(in.fail());
+  in.clear();
+
+  in.seekg(std::numeric_limits<std::streamoff>::min(), std::ios_base::cur);
+  EXPECT_TRUE(in.fail());
+  in.clear();
+
+  in.seekg(std::numeric_limits<std::streamoff>::max(), std::ios_base::cur);
+  EXPECT_TRUE(in.fail());
+  in.clear();
+
+  in.seekg(std::numeric_limits<std::streamoff>::max(), std::ios_base::end);
+  EXPECT_TRUE(in.fail());
+  in.clear();
+
+  in.seekg(0, std::ios_base::end);
+  EXPECT_EQ(in.tellg(), 10);
+  in.seekg(-10, std::ios_base::end);
+  EXPECT_EQ(in.tellg(), 0);
+  EXPECT_EQ(in.get(), '0');
+
+  // Empty null-backed span accepts seek to 0 and rejects non-zero offsets.
+  SpanInStream empty(absl::Span<const char>{});
+  empty.seekg(0, std::ios_base::beg);
+  EXPECT_FALSE(empty.fail());
+  EXPECT_EQ(empty.tellg(), 0);
+  empty.seekg(1, std::ios_base::beg);
+  EXPECT_TRUE(empty.fail());
 }
+
+#if defined(GTEST_HAS_DEATH_TEST) &&                  \
+    (!defined(NDEBUG) || ABSL_OPTION_HARDENED == 1 || \
+     ABSL_OPTION_HARDENED == 2)
+TEST(SpanInStreamDeathTest, NullPointerWithNonZeroSizeAborts) {
+  EXPECT_DEATH((void)SpanInStream(absl::Span<const char>(nullptr, 5)), "");
+}
+#endif
 
 TEST(SpanInStreamTest, UngetAndPutback) {
   SpanInStream in("abc");

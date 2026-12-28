@@ -21,8 +21,12 @@
 #define OPENFST_LIB_PARTITION_H_
 
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <type_traits>
 #include <vector>
+
+#include "absl/base/macros.h"
 
 namespace fst {
 namespace internal {
@@ -68,7 +72,17 @@ class Partition {
  public:
   Partition() = default;
 
-  explicit Partition(T num_elements) { Initialize(num_elements); }
+  explicit Partition(T num_elements) {
+    ABSL_HARDENING_ASSERT(num_elements >= 0);
+    // On 32-bit platforms a 64-bit `T` can exceed `size_t::max()` and silently
+    // truncate when passed to `Initialize(size_t)`; guard with `if constexpr`
+    // to avoid tautological-compare warnings on 64-bit platforms.
+    if constexpr (sizeof(T) > sizeof(size_t)) {
+      ABSL_HARDENING_ASSERT(static_cast<uint64_t>(num_elements) <=
+                            std::numeric_limits<size_t>::max());
+    }
+    Initialize(static_cast<size_t>(num_elements));
+  }
 
   // Creates an empty partition for num_elements. This means that the elements
   // are not assigned to a class (i.e class_index = -1); you should set up the
@@ -90,7 +104,21 @@ class Partition {
 
   // Adds 'num_classes' new (empty) classes.
   void AllocateClasses(T num_classes) {
-    classes_.resize(classes_.size() + num_classes);
+    ABSL_HARDENING_ASSERT(num_classes >= 0);
+    const size_t current = classes_.size();
+    ABSL_HARDENING_ASSERT(
+        static_cast<uint64_t>(current) <=
+            static_cast<uint64_t>(std::numeric_limits<T>::max()) &&
+        static_cast<uint64_t>(num_classes) <=
+            static_cast<uint64_t>(std::numeric_limits<T>::max()) -
+                static_cast<uint64_t>(current));
+    // See constructor comment: prevent 64-bit `T` from overflowing 32-bit
+    // `size_t` before `classes_.resize(...)`.
+    if constexpr (sizeof(T) > sizeof(size_t)) {
+      ABSL_HARDENING_ASSERT(static_cast<uint64_t>(num_classes) <=
+                            std::numeric_limits<size_t>::max() - current);
+    }
+    classes_.resize(current + static_cast<size_t>(num_classes));
   }
 
   // Adds element_id to class_id. element_id should already have been allocated
@@ -117,19 +145,18 @@ class Partition {
   // class class_id. This may not work correctly if you have called SplitOn()
   // [for any element] and haven't subsequently called FinalizeSplit().
   void Move(T element_id, T class_id) {
-    auto elements = &(elements_[0]);
-    auto& element = elements[element_id];
+    auto& element = elements_[element_id];
     auto& old_class = classes_[element.class_id];
     --old_class.size;
     // Excises the element from the 'no' list of its old class, where it is
     // assumed to be.
     if (element.prev_element >= 0) {
-      elements[element.prev_element].next_element = element.next_element;
+      elements_[element.prev_element].next_element = element.next_element;
     } else {
       old_class.no_head = element.next_element;
     }
     if (element.next_element >= 0) {
-      elements[element.next_element].prev_element = element.prev_element;
+      elements_[element.next_element].prev_element = element.prev_element;
     }
     // Adds to new class.
     Add(element_id, class_id);
@@ -138,8 +165,7 @@ class Partition {
   // Moves element_id to the 'yes' subset of its class if it was in the 'no'
   // subset, and marks the class as having been visited.
   void SplitOn(T element_id) {
-    auto elements = &(elements_[0]);
-    auto& element = elements[element_id];
+    auto& element = elements_[element_id];
     if (element.yes == yes_counter_) {
       return;  // Already in the 'yes' set; nothing to do.
     }
@@ -147,16 +173,16 @@ class Partition {
     auto& this_class = classes_[class_id];
     // Excises the element from the 'no' list of its class.
     if (element.prev_element >= 0) {
-      elements[element.prev_element].next_element = element.next_element;
+      elements_[element.prev_element].next_element = element.next_element;
     } else {
       this_class.no_head = element.next_element;
     }
     if (element.next_element >= 0) {
-      elements[element.next_element].prev_element = element.prev_element;
+      elements_[element.next_element].prev_element = element.prev_element;
     }
     // Adds the element to the 'yes' list.
     if (this_class.yes_head >= 0) {
-      elements[this_class.yes_head].prev_element = element_id;
+      elements_[this_class.yes_head].prev_element = element_id;
     } else {
       visited_classes_.push_back(class_id);
     }
@@ -265,10 +291,9 @@ class Partition {
         old_class.yes_size = 0;
         old_class.yes_head = -1;
       }
-      auto elements = &(elements_[0]);
       // Updates the 'class_id' of all the elements we moved.
-      for (auto e = new_class.no_head; e >= 0; e = elements[e].next_element) {
-        elements[e].class_id = new_class_id;
+      for (auto e = new_class.no_head; e >= 0; e = elements_[e].next_element) {
+        elements_[e].class_id = new_class_id;
       }
       return new_class_id;
     }

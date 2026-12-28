@@ -775,11 +775,12 @@ class ArcIterator<VectorFst<Arc, State>> {
  public:
   using StateId = typename Arc::StateId;
 
-  ArcIterator(const VectorFst<Arc, State>& fst, StateId s)
-      : arcs_(fst.GetImpl()->GetState(s)->Arcs()),
-        narcs_(fst.GetImpl()->GetState(s)->NumArcs()) {}
+  ArcIterator(const VectorFst<Arc, State>& fst, StateId s) {
+    const State* state = fst.GetImpl()->GetState(s);
+    arcs_ = absl::MakeConstSpan(state->Arcs(), state->NumArcs());
+  }
 
-  bool Done() const { return i_ >= narcs_; }
+  bool Done() const { return i_ >= arcs_.size(); }
 
   const Arc& Value() const { return arcs_[i_]; }
 
@@ -796,8 +797,7 @@ class ArcIterator<VectorFst<Arc, State>> {
   void SetFlags(uint8_t, uint8_t) {}
 
  private:
-  const Arc* arcs_;
-  size_t narcs_;
+  absl::Span<const Arc> arcs_;
   size_t i_ = 0;
 };
 

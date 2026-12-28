@@ -319,6 +319,7 @@ class LoudsTreeCompactor {
       std::istream& strm, const FstReadOptions& opts, const FstHeader& hdr) {
     size_t states = hdr.NumStates();
     auto tree_ = LoudsTree::Read(strm);
+    if (!tree_) return nullptr;
 
     std::vector<ArcElement> arcs_;
     arcs_.resize(states - 1);

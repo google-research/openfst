@@ -19,6 +19,9 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#ifndef _WIN32
+#include <unistd.h>
+#endif  // _WIN32
 
 #include <algorithm>
 #include <cstddef>
@@ -255,6 +258,61 @@ TEST_F(MappedFileTest, ReadPastEnd) {
   EXPECT_TRUE(!m1);
 }
 
+TEST_F(MappedFileTest, MapPastEndFails) {
+  // heart.txt is 52 bytes; memory-mapping past EOF must fail cleanly instead
+  // of returning a mapping that SIGBUSes on access past the backing file.
+  {
+    const ScopedFd fd = OpenReadOnly(filename_);
+    ASSERT_NE(fd.fd, -1) << "Could not open testdata file " << filename_;
+    EXPECT_EQ(absl::WrapUnique(MappedFile::MapFromFileDescriptor(
+                  fd.fd, /*pos=*/0, /*size=*/53)),
+              nullptr);
+    EXPECT_EQ(absl::WrapUnique(MappedFile::MapFromFileDescriptor(
+                  fd.fd, /*pos=*/40, /*size=*/20)),
+              nullptr);
+    EXPECT_EQ(absl::WrapUnique(MappedFile::MapFromFileDescriptor(
+                  fd.fd, /*pos=*/52, /*size=*/1)),
+              nullptr);
+    EXPECT_EQ(absl::WrapUnique(MappedFile::MapFromFileDescriptor(
+                  fd.fd, /*pos=*/100, /*size=*/1)),
+              nullptr);
+    EXPECT_EQ(absl::WrapUnique(MappedFile::MapFromFileDescriptor(
+                  fd.fd, /*pos=*/0, /*size=*/8192)),
+              nullptr);
+    // Exact EOF boundary succeeds.
+    auto exact = absl::WrapUnique(
+        MappedFile::MapFromFileDescriptor(fd.fd, /*pos=*/0, /*size=*/52));
+    ASSERT_NE(exact, nullptr);
+    EXPECT_EQ(exact->size(), 52);
+  }
+  {
+    file::FileInStream input_stream(filename_);
+    ASSERT_TRUE(input_stream) << "Could not open testdata file " << filename_;
+    EXPECT_EQ(absl::WrapUnique(MappedFile::Map(input_stream, /*memorymap=*/true,
+                                               filename_, /*size=*/8192)),
+              nullptr);
+    // Out-of-range mmap request fails immediately without falling back to
+    // allocating an arbitrarily large buffer.
+    constexpr size_t kHugeSize =
+        size_t{1} << (sizeof(size_t) > sizeof(uint32_t) ? 40 : 30);
+    EXPECT_EQ(absl::WrapUnique(MappedFile::Map(input_stream, /*memorymap=*/true,
+                                               filename_, kHugeSize)),
+              nullptr);
+  }
+}
+
+#ifndef _WIN32
+TEST_F(MappedFileTest, MapFromFileDescriptorRejectsNonRegularFd) {
+  int pipe_fds[2] = {-1, -1};
+  ASSERT_EQ(::pipe(pipe_fds), 0) << strerror(errno);
+  ScopedFd read_fd(pipe_fds[0]);
+  ScopedFd write_fd(pipe_fds[1]);
+  EXPECT_EQ(absl::WrapUnique(MappedFile::MapFromFileDescriptor(
+                read_fd.fd, /*pos=*/0, /*size=*/1)),
+            nullptr);
+}
+#endif  // _WIN32
+
 TEST_F(MappedFileTest, EmptyAndBorrowedSpans) {
   auto empty = absl::WrapUnique(MappedFile::Allocate(0));
   ASSERT_NE(empty, nullptr);
@@ -272,6 +330,61 @@ TEST_F(MappedFileTest, EmptyAndBorrowedSpans) {
   EXPECT_TRUE(borrowed->AsMutableSpan<char>().empty());
   EXPECT_TRUE(borrowed->AsSpan<uint64_t>().empty());
   EXPECT_TRUE(borrowed->AsMutableSpan<uint64_t>().empty());
+}
+
+TEST_F(MappedFileTest, MapTypeReadsTypedElementsFromStream) {
+  const uint64_t values[3] = {10, 20, 30};
+  const std::string raw(reinterpret_cast<const char*>(values), sizeof(values));
+  std::istringstream istr(raw);
+  auto m = absl::WrapUnique(
+      MappedFile::MapType<uint64_t>(istr, /*memorymap=*/false, "", 3));
+  ASSERT_NE(m, nullptr);
+  const absl::Span<const uint64_t> span = m->AsSpan<uint64_t>();
+  ASSERT_EQ(span.size(), 3);
+  EXPECT_EQ(span[0], 10);
+  EXPECT_EQ(span[1], 20);
+  EXPECT_EQ(span[2], 30);
+}
+
+TEST_F(MappedFileTest, MapTypeZeroCountReturnsEmptyMappedFile) {
+  file::FileInStream input_stream(filename_);
+  ASSERT_TRUE(input_stream);
+  auto m = absl::WrapUnique(MappedFile::MapType<uint64_t>(
+      input_stream, /*memorymap=*/true, filename_, 0));
+  ASSERT_NE(m, nullptr);
+  EXPECT_EQ(m->size(), 0);
+  EXPECT_TRUE(m->AsSpan<uint64_t>().empty());
+}
+
+TEST_F(MappedFileTest, MapTypeOverAlignedFallsBackToAlignedAllocation) {
+  struct alignas(32) AlignedBlock {
+    uint64_t a;
+    uint64_t b;
+    uint64_t c;
+    uint64_t d;
+  };
+  static_assert(sizeof(AlignedBlock) == 32);
+  static_assert(alignof(AlignedBlock) == 32);
+
+  // An offset aligned to 16 but not 32 must fall back to an aligned allocation
+  // so AsSpan<AlignedBlock>() succeeds.
+  file::FileInStream input_stream(filename_);
+  ASSERT_TRUE(input_stream);
+  ASSERT_TRUE(input_stream.seekg(16));
+  auto m = absl::WrapUnique(MappedFile::MapType<AlignedBlock>(
+      input_stream, /*memorymap=*/true, filename_, 1));
+  ASSERT_NE(m, nullptr);
+  EXPECT_EQ(reinterpret_cast<uintptr_t>(m->data()) % alignof(AlignedBlock), 0);
+  EXPECT_EQ(m->AsSpan<AlignedBlock>().size(), 1);
+}
+
+TEST_F(MappedFileTest, MapTypeReturnsNullOnSizeOverflow) {
+  std::istringstream istr;
+  constexpr size_t kOverflowCount =
+      std::numeric_limits<size_t>::max() / sizeof(uint64_t) + 1;
+  EXPECT_EQ(MappedFile::MapType<uint64_t>(istr, /*memorymap=*/false, "",
+                                          kOverflowCount),
+            nullptr);
 }
 
 #if defined(GTEST_HAS_DEATH_TEST) &&                  \
@@ -310,6 +423,11 @@ TEST_F(MappedFileDeathTest, AllocateTypeRejectsOverflow) {
   constexpr size_t kOverflowCount =
       std::numeric_limits<size_t>::max() / sizeof(uint64_t) + 1;
   EXPECT_DEATH((void)MappedFile::AllocateType<uint64_t>(kOverflowCount), "");
+}
+
+TEST_F(MappedFileDeathTest, AllocateRejectsNonPowerOfTwoAlignment) {
+  EXPECT_DEATH((void)MappedFile::Allocate(16, 0), "");
+  EXPECT_DEATH((void)MappedFile::Allocate(16, 3), "");
 }
 #endif
 
