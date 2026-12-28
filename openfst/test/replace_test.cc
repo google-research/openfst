@@ -27,6 +27,7 @@
 
 #include "openfst/compat/file_path.h"
 #include "gtest/gtest.h"
+#include "absl/base/options.h"
 #include "openfst/lib/arc.h"
 #include "openfst/lib/arcsort.h"
 #include "openfst/lib/compose.h"
@@ -628,6 +629,36 @@ TEST_F(ReplaceTest, StartlessNonEmptyFstTest) {
               kReplaceSCCLeftLinear | kReplaceSCCRightLinear);
   }
 }
+
+#if defined(GTEST_HAS_DEATH_TEST) &&                  \
+    (!defined(NDEBUG) || ABSL_OPTION_HARDENED == 1 || \
+     ABSL_OPTION_HARDENED == 2)
+using ReplaceDeathTest = ReplaceTest;
+
+TEST_F(ReplaceDeathTest, ArcIteratorOutOfBoundsValue) {
+  std::vector<FstTuple> fst_array = {
+      FstTuple(1, g1_.get()), FstTuple(2, g2_.get()), FstTuple(3, g3_.get()),
+      FstTuple(4, g4_.get())};
+  ReplaceFst<Arc> replace(fst_array, ReplaceFstOptions<Arc>(1, true));
+  const StateId start = replace.Start();
+  ASSERT_NE(start, kNoStateId);
+  EXPECT_DEATH(
+      {
+        ArcIterator<ReplaceFst<Arc>> aiter(replace, start);
+        while (!aiter.Done()) aiter.Next();
+        (void)aiter.Value();
+      },
+      "");
+  EXPECT_DEATH(
+      {
+        ArcIterator<ReplaceFst<Arc>> aiter(replace, start);
+        aiter.SetFlags(kArcNoCache, kArcNoCache);
+        aiter.Seek(static_cast<size_t>(-1));
+        (void)aiter.Value();
+      },
+      "");
+}
+#endif
 
 }  // namespace
 }  // namespace fst

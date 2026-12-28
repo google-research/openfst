@@ -19,9 +19,11 @@
 
 #include "openfst/lib/partition.h"
 
+#include <cstdint>
 #include <memory>
 
 #include "gtest/gtest.h"
+#include "absl/base/options.h"
 #include "absl/log/log.h"
 #include "openfst/lib/queue.h"
 
@@ -129,6 +131,33 @@ TEST_F(PartitionTest, ThreeWaySplitUsingSplit) {
   queue.Dequeue();
   LOG(INFO) << queue.Head() << " " << partition_->ClassSize(queue.Head());
 }
+
+#if defined(GTEST_HAS_DEATH_TEST)
+using PartitionDeathTest = PartitionTest;
+
+#if !defined(NDEBUG) || ABSL_OPTION_HARDENED == 1 || ABSL_OPTION_HARDENED == 2
+TEST_F(PartitionDeathTest, RejectsNegativeAndOverflowingCounts) {
+  EXPECT_DEATH((void)Partition<int>(-1), "");
+  EXPECT_DEATH(partition_->AllocateClasses(-1), "");
+  Partition<int8_t> small(2);
+  small.AllocateClasses(100);
+  EXPECT_DEATH(small.AllocateClasses(28), "");
+}
+#endif
+
+#if defined(_LIBCPP_HARDENING_MODE) && \
+    _LIBCPP_HARDENING_MODE != _LIBCPP_HARDENING_MODE_NONE
+TEST_F(PartitionDeathTest, MoveAndSplitOnRejectOutOfBoundsElement) {
+  Partition<int> empty(0);
+  EXPECT_DEATH(empty.Move(0, 0), "");
+  EXPECT_DEATH(empty.SplitOn(0), "");
+  EXPECT_DEATH(partition_->Move(-1, 0), "");
+  EXPECT_DEATH(partition_->SplitOn(-1), "");
+  EXPECT_DEATH(partition_->Move(1000, 0), "");
+  EXPECT_DEATH(partition_->SplitOn(1000), "");
+}
+#endif
+#endif
 
 }  // namespace
 }  // namespace fst

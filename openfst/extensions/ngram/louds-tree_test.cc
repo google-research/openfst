@@ -15,7 +15,11 @@
 #include "openfst/extensions/ngram/louds-tree.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <limits>
+#include <memory>
+#include <sstream>
+#include <string>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -214,6 +218,21 @@ TEST(LoudsTreeTest, InitFail) {
   tree = {5};
   EXPECT_FALSE(lt.Init(tree));
   EXPECT_FALSE(lt.IsInitialized());
+
+  // Disconnected sequences where open parent slots drop to zero before the end
+  // (previously missed due to unsigned underflow in currentrun).
+  tree = {0, 1};
+  EXPECT_FALSE(lt.Init(tree));
+  EXPECT_FALSE(lt.IsInitialized());
+
+  tree = {0, 0, 2};
+  EXPECT_FALSE(lt.Init(tree));
+  EXPECT_FALSE(lt.IsInitialized());
+
+  // Degree sum overflow.
+  tree = {1, std::numeric_limits<size_t>::max()};
+  EXPECT_FALSE(lt.Init(tree));
+  EXPECT_FALSE(lt.IsInitialized());
 }
 
 TEST(LoudsTreeTest, MultipleInits) {
@@ -232,6 +251,8 @@ TEST(LoudsTreeTest, MultipleInits) {
   EXPECT_FALSE(lt.IsInitialized());
   EXPECT_EQ(lt.NumNodes(), 3);
   EXPECT_EQ(lt.NumEdges(), 2);
+  // Existing bitmap storage remains valid after a failed re-Init.
+  EXPECT_EQ(lt.NumChildren(0), 2);
 
   tree = {5, 0, 0};
   EXPECT_FALSE(lt.Init(tree));
@@ -244,6 +265,107 @@ TEST(LoudsTreeTest, MultipleInits) {
   EXPECT_TRUE(lt.IsInitialized());
   EXPECT_EQ(lt.NumNodes(), 6);
   EXPECT_EQ(lt.NumEdges(), 5);
+
+  // Re-initializing to an empty tree resets node count cleanly.
+  EXPECT_TRUE(lt.Init({}));
+  EXPECT_TRUE(lt.IsInitialized());
+  EXPECT_EQ(lt.NumNodes(), 0);
+  EXPECT_EQ(lt.NumEdges(), 0);
+}
+
+TEST(LoudsTreeTest, WriteAndReadRoundTrip) {
+  for (const std::vector<size_t>& tree :
+       {std::vector<size_t>{}, std::vector<size_t>{0},
+        std::vector<size_t>{2, 2, 2, 0, 0, 0, 0}}) {
+    LoudsTree lt;
+    ASSERT_TRUE(lt.Init(tree));
+
+    // Also verify copying an initialized tree (including empty) before Write.
+    LoudsTree copy(lt);
+    std::stringstream ss;
+    ASSERT_TRUE(copy.Write(ss));
+
+    std::shared_ptr<LoudsTree> loaded = LoudsTree::Read(ss);
+    ASSERT_NE(loaded, nullptr);
+    EXPECT_TRUE(loaded->IsInitialized());
+    EXPECT_EQ(loaded->NumNodes(), lt.NumNodes());
+    EXPECT_EQ(loaded->NumEdges(), lt.NumEdges());
+    for (size_t i = 0; i < lt.NumNodes(); ++i) {
+      EXPECT_EQ(loaded->NumChildren(i), lt.NumChildren(i));
+      EXPECT_EQ(loaded->Parent(i), lt.Parent(i));
+    }
+  }
+}
+
+TEST(LoudsTreeTest, WriteUninitializedFails) {
+  LoudsTree lt;
+  std::ostringstream oss;
+  EXPECT_FALSE(lt.Write(oss));
+}
+
+TEST(LoudsTreeTest, ReadRejectsTruncatedOverflowingAndPaddedInput) {
+  // Empty / truncated header.
+  {
+    std::istringstream empty("");
+    EXPECT_EQ(LoudsTree::Read(empty), nullptr);
+
+    std::istringstream short_hdr("1234");
+    EXPECT_EQ(LoudsTree::Read(short_hdr), nullptr);
+  }
+
+  // Node count overflowing 2 * nodes + 1 or exceeding kMaxNodes.
+  for (const uint64_t bad_nodes :
+       {(uint64_t{1} << 31) - 256, uint64_t{1} << 31, uint64_t{1} << 63,
+        std::numeric_limits<uint64_t>::max()}) {
+    std::string raw(reinterpret_cast<const char*>(&bad_nodes),
+                    sizeof(bad_nodes));
+    std::istringstream iss(raw);
+    EXPECT_EQ(LoudsTree::Read(iss), nullptr) << bad_nodes;
+  }
+
+  // Large valid node count with truncated stream (verifies chunked read fails
+  // without allocating the full bitmap).
+  {
+    const uint64_t nodes = (uint64_t{1} << 31) - 257;
+    std::string raw(reinterpret_cast<const char*>(&nodes), sizeof(nodes));
+    std::istringstream iss(raw);
+    EXPECT_EQ(LoudsTree::Read(iss), nullptr);
+  }
+
+  // Truncated bitmap payload.
+  {
+    const uint64_t nodes = 3;
+    std::string raw(reinterpret_cast<const char*>(&nodes), sizeof(nodes));
+    raw.append(4, '\0');  // Need 8 bytes for 1 word.
+    std::istringstream iss(raw);
+    EXPECT_EQ(LoudsTree::Read(iss), nullptr);
+  }
+
+  // Non-zero trailing padding bits beyond `2 * nodes + 1`.
+  {
+    const uint64_t nodes = 1;  // 3 bits used; bit 3 is a padding bit.
+    const uint64_t word = uint64_t{1} | (uint64_t{1} << 3);
+    std::string raw(reinterpret_cast<const char*>(&nodes), sizeof(nodes));
+    raw.append(reinterpret_cast<const char*>(&word), sizeof(word));
+    std::istringstream iss(raw);
+    EXPECT_EQ(LoudsTree::Read(iss), nullptr);
+  }
+
+  // Structurally invalid LOUDS bitmaps with zero padding bits.
+  auto read_word = [](uint64_t nodes, uint64_t word) {
+    std::string raw(reinterpret_cast<const char*>(&nodes), sizeof(nodes));
+    raw.append(reinterpret_cast<const char*>(&word), sizeof(word));
+    std::istringstream iss(raw);
+    return LoudsTree::Read(iss);
+  };
+  EXPECT_EQ(read_word(0, 0b1), nullptr);        // Empty tree with bit 0 set.
+  EXPECT_EQ(read_word(3, 0b0001010), nullptr);  // Missing super-root bit 0.
+  EXPECT_EQ(read_word(3, 0b0001011), nullptr);  // Bit 1 set (not super-root 0).
+  EXPECT_EQ(read_word(3, 0b0111101), nullptr);  // Too many 1-bits.
+  EXPECT_EQ(read_word(3, 0b0000000), nullptr);  // All zeros.
+  EXPECT_EQ(read_word(3, 0b1111111), nullptr);  // All ones.
+  EXPECT_EQ(read_word(3, 0b0011001), nullptr);  // Disconnected ({0, 2, 0}).
+  EXPECT_EQ(read_word(3, 0b1001101), nullptr);  // Trailing bit 2*nodes set.
 }
 
 }  // namespace fst
