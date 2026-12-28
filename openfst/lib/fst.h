@@ -46,6 +46,7 @@
 #include "absl/log/log.h"
 #include "absl/memory/memory.h"
 #include "absl/strings/string_view.h"
+#include "absl/types/span.h"
 #include "openfst/lib/arc.h"
 #include "openfst/lib/file-util.h"
 #include "openfst/lib/memory.h"
@@ -575,7 +576,8 @@ class ArcIterator {
   }
 
   const Arc& Value() const {
-    return data_.base ? data_.base->Value() : data_.arcs[i_];
+    return data_.base ? data_.base->Value()
+                      : absl::MakeConstSpan(data_.arcs, data_.narcs)[i_];
   }
 
   void Next() {
