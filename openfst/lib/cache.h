@@ -24,11 +24,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <list>
 #include <memory>
 #include <utility>
 #include <vector>
 
+#include "absl/base/macros.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/flags/declare.h"
 #include "absl/flags/flag.h"
@@ -341,25 +343,29 @@ class VectorCacheStore {
   }
 
   bool InBounds(StateId s) const {
-    return s < static_cast<StateId>(state_vec_.size());
+    return s >= 0 && static_cast<uint64_t>(s) < state_vec_.size();
   }
 
   // Returns nullptr if state is not stored.
   const State* GetState(StateId s) const {
-    return InBounds(s) ? state_vec_[s] : nullptr;
+    return InBounds(s) ? state_vec_[static_cast<size_t>(s)] : nullptr;
   }
 
   // Creates state if state is not stored.
   State* GetMutableState(StateId s) {
+    ABSL_HARDENING_ASSERT(s >= 0);
+    ABSL_HARDENING_ASSERT(static_cast<uint64_t>(s) <
+                          std::numeric_limits<size_t>::max());
+    const size_t idx = static_cast<size_t>(s);
     State* state = nullptr;
-    if (InBounds(s)) {
-      state = state_vec_[s];
+    if (idx < state_vec_.size()) {
+      state = state_vec_[idx];
     } else {
-      state_vec_.resize(s + 1, nullptr);
+      state_vec_.resize(idx + 1, nullptr);
     }
     if (!state) {
       state = new (&state_alloc_) State(arc_alloc_);
-      state_vec_[s] = state;
+      state_vec_[idx] = state;
       if (cache_gc_) state_list_.push_back(s);
     }
     return state;
@@ -579,13 +585,17 @@ class FirstCacheStore {
 
   // Returns nullptr if state is not stored.
   const State* GetState(StateId s) const {
+    if (s < 0) return nullptr;
     // store_ state 0 may hold first cached state; the rest are shifted by 1.
-    return s == cache_first_state_id_ ? cache_first_state_
-                                      : store_.GetState(s + 1);
+    if (s == cache_first_state_id_) return cache_first_state_;
+    if (s == std::numeric_limits<StateId>::max()) return nullptr;
+    return store_.GetState(s + 1);
   }
 
   // Creates state if state is not stored.
   State* GetMutableState(StateId s) {
+    ABSL_HARDENING_ASSERT(s >= 0);
+    ABSL_HARDENING_ASSERT(s < std::numeric_limits<StateId>::max());
     // store_ state 0 used to hold first cached state; the rest are shifted by
     // 1.
     if (cache_first_state_id_ == s) {
