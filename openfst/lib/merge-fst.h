@@ -79,14 +79,18 @@
 //   static MergeStateMap<S> *Read(std::istream *istrm);
 // };
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <istream>
+#include <limits>
 #include <memory>
 #include <ostream>
 #include <string>
+#include <type_traits>
 #include <vector>
 
+#include "absl/base/macros.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/log/check.h"
@@ -121,6 +125,7 @@ class HashMergeStateMap {
   HashMergeStateMap &operator=(HashMergeStateMap &&) = default;
 
   S Find(S s) const {
+    if (s < 0) return kNoStateId;
     auto iter = state_map_.find(s);
     return iter != state_map_.end() ? iter->second : kNoStateId;
   }
@@ -151,14 +156,28 @@ class VectorMergeStateMap {
   VectorMergeStateMap(const absl::flat_hash_map<S, S> &state_map,
                       S primary_num_states)
       : primary_num_states_(primary_num_states), num_merged_states_(0) {
+    ABSL_HARDENING_ASSERT(primary_num_states_ >= 0);
     S max_dest_state = kNoStateId;
     for (auto iter = state_map.begin(); iter != state_map.end(); ++iter) {
+      ABSL_HARDENING_ASSERT(iter->first >= 0);
+      ABSL_HARDENING_ASSERT(iter->second >= 0);
+      if (iter->first < 0) continue;
       if (iter->first < primary_num_states_) {
         ++num_merged_states_;
         if (iter->second > max_dest_state) max_dest_state = iter->second;
 
-        while (states_.size() <= iter->first) states_.push_back(kNoStateId);
-        states_[iter->first] = iter->second;
+        if constexpr (sizeof(S) > sizeof(size_t)) {
+          ABSL_HARDENING_ASSERT(
+              static_cast<uint64_t>(iter->first) <
+              static_cast<uint64_t>(std::numeric_limits<size_t>::max()));
+          if (static_cast<uint64_t>(iter->first) >=
+              static_cast<uint64_t>(std::numeric_limits<size_t>::max())) {
+            continue;
+          }
+        }
+        const size_t idx = static_cast<size_t>(iter->first);
+        if (states_.size() <= idx) states_.resize(idx + 1, kNoStateId);
+        states_[idx] = iter->second;
       }
     }
     CHECK_EQ(num_merged_states_, max_dest_state + 1);  // Crash OK
@@ -174,6 +193,8 @@ class VectorMergeStateMap {
                       S num_merged_states)
       : states_(states), primary_num_states_(primary_num_states),
         num_merged_states_(num_merged_states) {
+    ABSL_HARDENING_ASSERT(primary_num_states_ >= 0);
+    ABSL_HARDENING_ASSERT(num_merged_states_ >= 0);
     CHECK_LT(num_merged_states_, primary_num_states_);  // Crash OK
   }
 
@@ -182,6 +203,8 @@ class VectorMergeStateMap {
       : states_(std::move(states)),
         primary_num_states_(primary_num_states),
         num_merged_states_(num_merged_states) {
+    ABSL_HARDENING_ASSERT(primary_num_states_ >= 0);
+    ABSL_HARDENING_ASSERT(num_merged_states_ >= 0);
     CHECK_LT(num_merged_states_, primary_num_states_);  // Crash OK
   }
 
@@ -191,8 +214,9 @@ class VectorMergeStateMap {
         num_merged_states_(state_map.num_merged_states_) {}
 
   S Find(S s) const {
-    if (s < states_.size()) {
-      return states_[s];
+    if (s < 0) return kNoStateId;
+    if (static_cast<std::make_unsigned_t<S>>(s) < states_.size()) {
+      return states_[static_cast<size_t>(s)];
     } else if (s < primary_num_states_) {
       return kNoStateId;
     } else {  // s >= primary_num_states_
@@ -213,10 +237,19 @@ class VectorMergeStateMap {
     ReadType(istrm, &states);
     ReadType(istrm, &primary_num_states);
     ReadType(istrm, &num_merged_states);
-    return !istrm
-               ? nullptr
-               : new VectorMergeStateMap<S>(
-                     std::move(states), primary_num_states, num_merged_states);
+    if (!istrm || primary_num_states < 0 || num_merged_states < 0 ||
+        num_merged_states >= primary_num_states ||
+        states.size() >
+            static_cast<std::make_unsigned_t<S>>(primary_num_states) ||
+        static_cast<std::make_unsigned_t<S>>(num_merged_states) >
+            states.size()) {
+      return nullptr;
+    }
+    for (const S ms : states) {
+      if (ms != kNoStateId && ms < 0) return nullptr;
+    }
+    return new VectorMergeStateMap<S>(std::move(states), primary_num_states,
+                                      num_merged_states);
   }
 
  private:
@@ -245,18 +278,28 @@ class FixedMergeStateMap {
  public:
   FixedMergeStateMap(S primary_num_states, S num_merged_states)
       : primary_num_states_(primary_num_states),
-        num_merged_states_(num_merged_states) {}
+        num_merged_states_(num_merged_states) {
+    ABSL_HARDENING_ASSERT(primary_num_states_ >= 0);
+    ABSL_HARDENING_ASSERT(num_merged_states_ >= 0);
+    ABSL_HARDENING_ASSERT(num_merged_states_ <= primary_num_states_);
+  }
 
   // The constructor from hash_map checks that the given mapping
   // is indeed representable by this class.
   FixedMergeStateMap(const absl::flat_hash_map<S, S> &state_map,
                      S primary_num_states)
       : primary_num_states_(primary_num_states), num_merged_states_(0) {
+    ABSL_HARDENING_ASSERT(primary_num_states_ >= 0);
     if (!state_map.empty()) {
       S min_unmerged = primary_num_states;
       S max_merged = kNoStateId;
       S shift = kNoStateId;
       for (auto iter = state_map.begin(); iter != state_map.end(); ++iter) {
+        if (iter->first < 0) {
+          FSTERROR() << "FixedMergeStateMap: provided state map is not"
+                     << " compatible";
+          return;
+        }
         if (iter->first < primary_num_states) {
           LOG(INFO) << iter->first << " -> " << iter->second;
           if (iter->second == kNoStateId) {
@@ -270,10 +313,15 @@ class FixedMergeStateMap {
             }
           }
         } else {  // iter->first >= primary_num_states
-          if (iter->second != kNoStateId && shift == kNoStateId) {
+          if (iter->second < 0) {
+            FSTERROR() << "FixedMergeStateMap: provided state map is not"
+                       << " compatible";
+            return;
+          }
+          if (shift == kNoStateId) {
             shift = iter->second - (iter->first - primary_num_states);
           }
-          if (iter->second == kNoStateId ||
+          if (shift < 0 || shift > primary_num_states ||
               (iter->second - shift) != (iter->first - primary_num_states)) {
             FSTERROR() << "FixedMergeStateMap: provided state map is not"
                        << " compatible";
@@ -281,10 +329,12 @@ class FixedMergeStateMap {
           }
         }
       }
-      if (shift != (max_merged + 1)) {
+      if (shift < 0 || shift > primary_num_states ||
+          shift != (max_merged + 1)) {
         FSTERROR() << "FixedMergeStateMap: provided state map is not"
                    << " compatible " << shift << " " << min_unmerged << " "
                    << max_merged;
+        return;
       }
       num_merged_states_ = shift;
     }
@@ -295,10 +345,11 @@ class FixedMergeStateMap {
         num_merged_states_(state_map.num_merged_states_) {}
 
   S Find(S s) const {
+    if (s < 0) return kNoStateId;
     if (s < num_merged_states_)
       return s;
     else if (s >= primary_num_states_)
-      return num_merged_states_ + s - primary_num_states_;
+      return num_merged_states_ + (s - primary_num_states_);
     else  // num_merged_state <= s < primary_num_states
       return kNoStateId;
   }
@@ -313,8 +364,11 @@ class FixedMergeStateMap {
     S primary_num_states, num_merged_states;
     ReadType(istrm, &primary_num_states);
     ReadType(istrm, &num_merged_states);
-    return !istrm ? nullptr :
-        new FixedMergeStateMap<S>(primary_num_states, num_merged_states);
+    if (!istrm || primary_num_states < 0 || num_merged_states < 0 ||
+        num_merged_states > primary_num_states) {
+      return nullptr;
+    }
+    return new FixedMergeStateMap<S>(primary_num_states, num_merged_states);
   }
 
  private:
@@ -341,21 +395,30 @@ class MergeFstImpl : public FstImpl<A> {
     FstImpl<A>::SetType("merge");
   }
 
-  MergeFstImpl(const ExpandedFst<A> &primary_fst,
-               const ExpandedFst<A> &secondary_fst,
-               const absl::flat_hash_map<StateId, StateId> &state_map)
+  MergeFstImpl(const ExpandedFst<A>& primary_fst,
+               const ExpandedFst<A>& secondary_fst,
+               const absl::flat_hash_map<StateId, StateId>& state_map)
       : primary_fst_(primary_fst.Copy()),
         secondary_fst_(secondary_fst.Copy()),
         state_map_(state_map, primary_fst.NumStates()),
-        num_states_(primary_fst_->NumStates() + secondary_fst_->NumStates()),
+        num_states_(primary_fst_->NumStates()),
         cache_store_(std::make_unique<HashCacheStore<State>>(CacheOptions())) {
     CHECK_EQ(secondary_fst_->NumStates(), state_map.size());  // Crash OK
     absl::flat_hash_set<StateId> sources, destinations;
+    uint64_t total_states = static_cast<uint64_t>(primary_fst_->NumStates()) +
+                            static_cast<uint64_t>(secondary_fst_->NumStates());
     for (auto iter = state_map.begin(); iter != state_map.end(); ++iter) {
+      ABSL_HARDENING_ASSERT(iter->first >= 0);
+      ABSL_HARDENING_ASSERT(iter->second >= 0);
+      ABSL_HARDENING_ASSERT(iter->second < secondary_fst_->NumStates());
       destinations.insert(iter->first);
       sources.insert(iter->second);
-      if (iter->first < primary_fst_->NumStates()) --num_states_;
+      if (iter->first < primary_fst_->NumStates()) --total_states;
     }
+    ABSL_HARDENING_ASSERT(
+        total_states <=
+        static_cast<uint64_t>(std::numeric_limits<StateId>::max()));
+    num_states_ = static_cast<StateId>(total_states);
     CHECK_EQ(destinations.size(), state_map.size());  // Crash OK
     CHECK_EQ(sources.size(), state_map.size());       // Crash OK
 
@@ -393,8 +456,9 @@ class MergeFstImpl : public FstImpl<A> {
   StateId Start() const { return primary_fst_->Start(); }
 
   Weight Final(StateId s) const {
-    Weight final =  s < primary_fst_->NumStates() ?
-        primary_fst_->Final(s) : Weight::Zero();
+    ABSL_HARDENING_ASSERT(s >= 0);
+    Weight final =
+        s < primary_fst_->NumStates() ? primary_fst_->Final(s) : Weight::Zero();
     StateId ms = state_map_.Find(s);
     if (ms != kNoStateId)
       final = Times(final, secondary_fst_->Final(ms));
@@ -404,8 +468,9 @@ class MergeFstImpl : public FstImpl<A> {
   StateId NumStates() const { return num_states_; }
 
   size_t NumArcs(StateId s) const {
-    size_t num_arcs = s < primary_fst_->NumStates() ?
-        primary_fst_->NumArcs(s) : 0;
+    ABSL_HARDENING_ASSERT(s >= 0);
+    size_t num_arcs =
+        s < primary_fst_->NumStates() ? primary_fst_->NumArcs(s) : 0;
     StateId ms = state_map_.Find(s);
     if (ms != kNoStateId)
       num_arcs += secondary_fst_->NumArcs(ms);
@@ -413,8 +478,9 @@ class MergeFstImpl : public FstImpl<A> {
   }
 
   size_t NumInputEpsilons(StateId s) const {
-    size_t num_ieps = s < primary_fst_->NumStates() ?
-        primary_fst_->NumInputEpsilons(s) : 0;
+    ABSL_HARDENING_ASSERT(s >= 0);
+    size_t num_ieps =
+        s < primary_fst_->NumStates() ? primary_fst_->NumInputEpsilons(s) : 0;
     StateId ms = state_map_.Find(s);
     if (ms != kNoStateId)
       num_ieps += secondary_fst_->NumInputEpsilons(ms);
@@ -422,8 +488,9 @@ class MergeFstImpl : public FstImpl<A> {
   }
 
   size_t NumOutputEpsilons(StateId s) const {
-    size_t num_oeps = s < primary_fst_->NumStates() ?
-        primary_fst_->NumOutputEpsilons(s) : 0;
+    ABSL_HARDENING_ASSERT(s >= 0);
+    size_t num_oeps =
+        s < primary_fst_->NumStates() ? primary_fst_->NumOutputEpsilons(s) : 0;
     StateId ms = state_map_.Find(s);
     if (ms != kNoStateId)
       num_oeps += secondary_fst_->NumOutputEpsilons(ms);
@@ -436,14 +503,17 @@ class MergeFstImpl : public FstImpl<A> {
   }
 
   void InitArcIterator(StateId s, ArcIteratorData<A> *data) {
+    ABSL_HARDENING_ASSERT(s >= 0);
     StateId ms = state_map_.Find(s);
     if (s >= primary_fst_->NumStates()) {
+      ABSL_HARDENING_ASSERT(ms >= 0 && ms < secondary_fst_->NumStates());
       secondary_fst_->InitArcIterator(ms, data);
       return;
     } else if (ms == kNoStateId) {
       primary_fst_->InitArcIterator(s, data);
       return;
     }
+    ABSL_HARDENING_ASSERT(ms >= 0 && ms < secondary_fst_->NumStates());
 
     State *state = cache_store_->GetMutableState(s);
     if (!(state->Flags() & kCacheArcs)) {
@@ -507,28 +577,61 @@ class MergeFstImpl : public FstImpl<A> {
         ExpandedFst<A>::Read(strm, fopts));
     if (!secondary_fst) return nullptr;
 
+    if (hdr.NumStates() < 0 || primary_fst->NumStates() < 0 ||
+        secondary_fst->NumStates() < 0) {
+      LOG(ERROR) << "MergeFst::Read: Invalid negative state count";
+      return nullptr;
+    }
+    if constexpr (sizeof(StateId) < sizeof(decltype(hdr.NumStates()))) {
+      if (hdr.NumStates() > std::numeric_limits<StateId>::max()) {
+        LOG(ERROR) << "MergeFst::Read: State count overflows StateId: "
+                   << hdr.NumStates();
+        return nullptr;
+      }
+    }
+    const uint64_t max_states =
+        static_cast<uint64_t>(primary_fst->NumStates()) +
+        static_cast<uint64_t>(secondary_fst->NumStates());
+    const uint64_t num_states = static_cast<uint64_t>(hdr.NumStates());
+    if (num_states < static_cast<uint64_t>(primary_fst->NumStates()) ||
+        num_states > max_states) {
+      LOG(ERROR) << "MergeFst::Read: Invalid number of states " << num_states;
+      return nullptr;
+    }
+
     // Make sure the destination states in the secondary Fst are sane.
-    StateId max_next_state = std::numeric_limits<StateId>::min();
+    StateId max_next_state = kNoStateId;
     for (StateIterator<Fst<A>> siter(*secondary_fst); !siter.Done();
          siter.Next()) {
       const auto& state = siter.Value();
       for (ArcIterator<Fst<A>> aiter(*secondary_fst, state); !aiter.Done();
            aiter.Next()) {
         const auto& arc = aiter.Value();
-        if (arc.nextstate == kNoStateId) {
-          LOG(ERROR) << "MergeFst::Read: Disallowed next state: " << kNoStateId;
+        if (arc.nextstate < 0) {
+          LOG(ERROR) << "MergeFst::Read: Disallowed next state: "
+                     << arc.nextstate;
           return nullptr;
         }
         max_next_state = std::max(arc.nextstate, max_next_state);
       }
     }
-    const size_t max_states =
-        primary_fst->NumStates() + secondary_fst->NumStates();
-    if (max_next_state >= max_states) {
-      LOG(ERROR) << "MergeFst::Read: Next state " << max_next_state << "in "
-                 << "secondary FST is bigger than maximum possible number "
-                 << "of states " << max_states;
+    if (max_next_state >= 0 &&
+        static_cast<uint64_t>(max_next_state) >= num_states) {
+      LOG(ERROR) << "MergeFst::Read: Next state " << max_next_state << " in "
+                 << "secondary FST is bigger than number of states "
+                 << num_states;
       return nullptr;
+    }
+    for (StateId s = 0; s < hdr.NumStates(); ++s) {
+      const StateId ms = state_map->Find(s);
+      if (ms != kNoStateId && (ms < 0 || ms >= secondary_fst->NumStates())) {
+        LOG(ERROR) << "MergeFst::Read: Invalid secondary state " << ms;
+        return nullptr;
+      }
+      if (s >= primary_fst->NumStates() && ms == kNoStateId) {
+        LOG(ERROR) << "MergeFst::Read: Unmapped non-primary state " << s;
+        return nullptr;
+      }
     }
     return new MergeFstImpl<A, M>(
         *impl, *primary_fst, *secondary_fst, hdr.NumStates(), *state_map);
@@ -648,8 +751,11 @@ class ArcIterator<MergeFst<A, M> > {
 
   ArcIterator(const MergeFst<A, M> &fst, StateId s)
       : primary_num_arcs_(0), secondary_num_arcs_(0) {
+    ABSL_HARDENING_ASSERT(s >= 0);
     StateId ms = fst.GetImpl()->GetStateMap().Find(s);
     if (ms != kNoStateId) {
+      ABSL_HARDENING_ASSERT(ms >= 0 &&
+                            ms < fst.GetImpl()->SecondaryFst().NumStates());
       secondary_aiter_ = std::make_unique<ArcIterator<ExpandedFst<A>>>(
           fst.GetImpl()->SecondaryFst(), ms);
       secondary_num_arcs_ = fst.GetImpl()->SecondaryFst().NumArcs(ms);
@@ -672,20 +778,22 @@ class ArcIterator<MergeFst<A, M> > {
   const A& Value() const {
     if (primary_aiter_ && !primary_aiter_->Done())
       return primary_aiter_->Value();
+    ABSL_HARDENING_ASSERT(secondary_aiter_ != nullptr);
     return secondary_aiter_->Value();
   }
 
   void Next() {
     if (primary_aiter_ && !primary_aiter_->Done())
       primary_aiter_->Next();
-    else
+    else if (secondary_aiter_)
       secondary_aiter_->Next();
   }
 
   size_t Position() const {
     if (primary_aiter_ && !primary_aiter_->Done())
       return primary_aiter_->Position();
-    return secondary_aiter_->Position() + primary_num_arcs_;
+    return secondary_aiter_ ? secondary_aiter_->Position() + primary_num_arcs_
+                            : primary_num_arcs_;
   }
 
   void Reset() {
@@ -695,9 +803,12 @@ class ArcIterator<MergeFst<A, M> > {
 
   void Seek(size_t pos) {
     if (pos >= primary_num_arcs_) {
-      while (primary_aiter_ && !primary_aiter_->Done()) primary_aiter_->Next();
-      secondary_aiter_->Seek(pos - primary_num_arcs_);
+      if (primary_aiter_) primary_aiter_->Seek(primary_num_arcs_);
+      if (secondary_aiter_) {
+        secondary_aiter_->Seek(pos - primary_num_arcs_);
+      }
     } else {
+      if (secondary_aiter_) secondary_aiter_->Reset();
       primary_aiter_->Seek(pos);
     }
   }

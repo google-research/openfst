@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "absl/base/options.h"
 #include "absl/log/log.h"
 #include "absl/random/random.h"
 
@@ -298,6 +299,38 @@ TYPED_TEST(ObjectHeapTest, HeapOperations) {
   this->InsertTest2();
   this->PopTest2();
 }
+
+#if defined(GTEST_HAS_DEATH_TEST) &&                  \
+    (!defined(NDEBUG) || ABSL_OPTION_HARDENED == 1 || \
+     ABSL_OPTION_HARDENED == 2)
+using HeapDeathTest = HeapTest;
+
+TEST_F(HeapDeathTest, EmptyAndClearedHeapRejectsTopAndPop) {
+  EXPECT_DEATH((void)heap_.Top(), "");
+  EXPECT_DEATH((void)heap_.Pop(), "");
+
+  heap_.Insert({1, 1});
+  heap_.Clear();
+  EXPECT_DEATH((void)heap_.Top(), "");
+  EXPECT_DEATH((void)heap_.Pop(), "");
+}
+
+TEST_F(HeapDeathTest, RejectsInvalidAndPoppedKeysAndNegativeReserve) {
+  const int key0 = heap_.Insert({10, 0});
+  const int key1 = heap_.Insert({5, 1});
+  EXPECT_DEATH((void)heap_.Get(-1), "");
+  EXPECT_DEATH((void)heap_.Get(2), "");
+  EXPECT_DEATH(heap_.Update(-1, {1, 0}), "");
+  EXPECT_DEATH(heap_.Update(2, {1, 0}), "");
+  EXPECT_DEATH(heap_.Reserve(-1), "");
+
+  // key0 is the max element and is popped; accessing or updating it must fail.
+  ASSERT_EQ(heap_.Pop().second, 0);
+  EXPECT_EQ(heap_.Get(key1).second, 1);
+  EXPECT_DEATH((void)heap_.Get(key0), "");
+  EXPECT_DEATH(heap_.Update(key0, {20, 0}), "");
+}
+#endif
 
 }  // namespace
 }  // namespace fst
