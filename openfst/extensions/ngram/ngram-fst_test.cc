@@ -30,10 +30,12 @@
 #include "openfst/compat/file_path.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "absl/base/config.h"
 #include "absl/base/no_destructor.h"
 #include "absl/flags/flag.h"
 #include "absl/flags/reflection.h"
 #include "absl/log/die_if_null.h"
+#include "absl/types/span.h"
 #include "openfst/lib/arc-map.h"
 #include "openfst/lib/arc.h"
 #include "openfst/lib/arcsort.h"
@@ -389,5 +391,205 @@ TEST(NGramFstImplTest, StorageReturnsZeroOnInvalidOrOverflow) {
   EXPECT_EQ(internal::NGramFstImpl<StdArc>::Storage(1, max_u64, 1), 0);
   EXPECT_EQ(internal::NGramFstImpl<StdArc>::Storage(1, 1, max_u64), 0);
 }
+
+TEST(NGramFstTest, GetDataAndSpanConstructorRoundTrip) {
+  std::unique_ptr<const StdFst> fst(StdFst::Read(Testfile()));
+  ASSERT_NE(fst, nullptr);
+  const NGramFst<StdArc> loudsfst(*fst);
+
+  const absl::Span<const char> data_span = loudsfst.GetData();
+  size_t raw_size = 0;
+  const char* raw_ptr = loudsfst.GetData(&raw_size);
+  EXPECT_EQ(data_span.data(), raw_ptr);
+  EXPECT_EQ(data_span.size(), raw_size);
+  EXPECT_EQ(data_span.size(), loudsfst.StorageSize());
+
+  const NGramFst<StdArc> from_span(data_span);
+  EXPECT_FALSE(from_span.Properties(kError, true));
+  EXPECT_TRUE(Equal(loudsfst, from_span));
+
+  const NGramFst<StdArc> from_ptr(raw_ptr);
+  EXPECT_FALSE(from_ptr.Properties(kError, true));
+  EXPECT_TRUE(Equal(loudsfst, from_ptr));
+}
+
+TEST(NGramFstTest, SpanConstructorRejectsTruncatedAndMalformedData) {
+  const absl::FlagSaver fs;
+  absl::SetFlag(&FLAGS_fst_error_fatal, false);
+
+  // Empty and header-truncated buffers.
+  const NGramFst<StdArc> from_empty(absl::Span<const char>{});
+  EXPECT_TRUE(from_empty.Properties(kError, true));
+  EXPECT_EQ(from_empty.NumStates(), 0);
+  EXPECT_EQ(from_empty.Start(), kNoStateId);
+  EXPECT_TRUE(from_empty.GetData().empty());
+
+  const NGramFst<StdArc> from_null(static_cast<const char*>(nullptr));
+  EXPECT_TRUE(from_null.Properties(kError, true));
+  EXPECT_EQ(from_null.NumStates(), 0);
+
+  // Payload-truncated valid data.
+  std::unique_ptr<const StdFst> fst(StdFst::Read(Testfile()));
+  ASSERT_NE(fst, nullptr);
+  const NGramFst<StdArc> loudsfst(*fst);
+  const absl::Span<const char> full_data = loudsfst.GetData();
+  ASSERT_GT(full_data.size(), 24);
+  const NGramFst<StdArc> truncated(full_data.first(full_data.size() - 1));
+  EXPECT_TRUE(truncated.Properties(kError, true));
+  EXPECT_EQ(truncated.NumStates(), 0);
+  EXPECT_EQ(truncated.Start(), kNoStateId);
+  EXPECT_TRUE(truncated.GetData().empty());
+
+  // Misaligned buffer.
+  std::vector<char> unaligned(full_data.size() + 1);
+  std::copy(full_data.begin(), full_data.end(), unaligned.begin() + 1);
+  const NGramFst<StdArc> misaligned(
+      absl::MakeConstSpan(unaligned.data() + 1, full_data.size()));
+  EXPECT_TRUE(misaligned.Properties(kError, true));
+  EXPECT_EQ(misaligned.NumStates(), 0);
+  EXPECT_TRUE(misaligned.GetData().empty());
+
+  // Valid size and alignment, zeroed bitmaps (malformed context root).
+  std::vector<uint64_t> malformed_words((full_data.size() + 7) / 8, 0);
+  char* malformed = reinterpret_cast<char*>(malformed_words.data());
+  std::copy(full_data.begin(), full_data.begin() + 3 * sizeof(uint64_t),
+            malformed);
+  const NGramFst<StdArc> bad_root(
+      absl::MakeConstSpan(malformed, full_data.size()));
+  EXPECT_TRUE(bad_root.Properties(kError, true));
+  EXPECT_EQ(bad_root.NumStates(), 0);
+  EXPECT_EQ(bad_root.Start(), kNoStateId);
+  EXPECT_TRUE(bad_root.GetData().empty());
+
+  // Non-zero trailing padding bit in the context bitmap is rejected.
+  {
+    std::vector<uint64_t> padded_words((full_data.size() + 7) / 8, 0);
+    std::memcpy(padded_words.data(), full_data.data(), full_data.size());
+    const uint64_t num_states = loudsfst.NumStates();
+    const size_t context_bits = num_states * 2 + 1;
+    const size_t context_words_count = BitmapIndex::StorageSize(context_bits);
+    if (context_bits % BitmapIndex::kStorageBitSize != 0) {
+      padded_words[3 + context_words_count - 1] |=
+          uint64_t{1} << (context_bits % BitmapIndex::kStorageBitSize);
+      const NGramFst<StdArc> bad_padding(absl::MakeConstSpan(
+          reinterpret_cast<const char*>(padded_words.data()),
+          full_data.size()));
+      EXPECT_TRUE(bad_padding.Properties(kError, true));
+      EXPECT_EQ(bad_padding.NumStates(), 0);
+    }
+  }
+
+  // Read() also rejects malformed bitmaps (returns nullptr) and oversized
+  // counts exceeding BitmapIndex's 32-bit limit.
+  {
+    FstHeader hdr;
+    hdr.SetFstType("ngram");
+    hdr.SetArcType(StdArc::Type());
+    hdr.SetVersion(4);
+    std::ostringstream ostrm;
+    hdr.Write(ostrm, "");
+    ostrm.write(malformed, full_data.size());
+    std::istringstream istrm(ostrm.str());
+    EXPECT_EQ(NGramFst<StdArc>::Read(istrm, FstReadOptions()), nullptr);
+  }
+  {
+    FstHeader hdr;
+    hdr.SetFstType("ngram");
+    hdr.SetArcType(StdArc::Type());
+    hdr.SetVersion(4);
+    std::ostringstream ostrm;
+    hdr.Write(ostrm, "");
+    const uint64_t too_many_states = uint64_t{1} << 31;
+    const uint64_t zero = 0;
+    ostrm.write(reinterpret_cast<const char*>(&too_many_states),
+                sizeof(too_many_states));
+    ostrm.write(reinterpret_cast<const char*>(&zero), sizeof(zero));
+    ostrm.write(reinterpret_cast<const char*>(&zero), sizeof(zero));
+    std::istringstream istrm(ostrm.str());
+    EXPECT_EQ(NGramFst<StdArc>::Read(istrm, FstReadOptions()), nullptr);
+  }
+}
+
+TEST(NGramFstTest, StorageRejectsInvalidAndOverflowingCounts) {
+  EXPECT_EQ(NGramFst<StdArc>::Impl::Storage(0, 0, 0), 0);
+  EXPECT_EQ(NGramFst<StdArc>::Impl::Storage(uint64_t{1} << 60, 0, 0), 0);
+  if constexpr (sizeof(size_t) == 4) {
+    // 2^30 states overflows 32-bit size_t in label/weight arrays even though
+    // 2 * num_states + 1 < 2^32.
+    EXPECT_EQ(NGramFst<StdArc>::Impl::Storage(uint64_t{1} << 30, 0, 0), 0);
+  }
+  struct LargeWeight {
+    uint64_t words[8];
+  };
+  struct LargeWeightArc {
+    using Label = int32_t;
+    using StateId = int32_t;
+    using Weight = LargeWeight;
+  };
+  constexpr uint64_t kMaxStates = std::numeric_limits<uint64_t>::max() / 64;
+  EXPECT_EQ(internal::NGramFstImpl<LargeWeightArc>::Storage(kMaxStates, 0, 0),
+            0);
+}
+
+TEST(NGramFstTest, GetStatesOnEmptyFstWithNonEmptyContext) {
+  const NGramFst<StdArc> empty;
+  std::vector<StdArc::StateId> states;
+  empty.GetStates({1, 2}, &states);
+  EXPECT_EQ(states, std::vector<StdArc::StateId>{0});
+}
+
+#if defined(GTEST_HAS_DEATH_TEST) &&                  \
+    (!defined(NDEBUG) || ABSL_OPTION_HARDENED == 1 || \
+     ABSL_OPTION_HARDENED == 2)
+TEST(NGramFstDeathTest, OutOfBoundsStateAndIteratorAccess) {
+  std::unique_ptr<const StdFst> fst(StdFst::Read(Testfile()));
+  ASSERT_NE(fst, nullptr);
+  const NGramFst<StdArc> loudsfst(*fst);
+  const StdArc::StateId nstates = loudsfst.NumStates();
+
+  EXPECT_DEATH((void)loudsfst.Final(kNoStateId), "");
+  EXPECT_DEATH((void)loudsfst.Final(nstates), "");
+  EXPECT_DEATH((void)loudsfst.NumArcs(kNoStateId), "");
+  EXPECT_DEATH((void)loudsfst.NumArcs(nstates), "");
+  EXPECT_DEATH((void)loudsfst.NumInputEpsilons(kNoStateId), "");
+  EXPECT_DEATH((void)loudsfst.NumInputEpsilons(nstates), "");
+
+  EXPECT_DEATH((ArcIterator<NGramFst<StdArc>>(loudsfst, kNoStateId)), "");
+  EXPECT_DEATH((ArcIterator<NGramFst<StdArc>>(loudsfst, nstates)), "");
+
+  EXPECT_DEATH(
+      {
+        ArcIterator<NGramFst<StdArc>> aiter(loudsfst, 0);
+        while (!aiter.Done()) aiter.Next();
+        (void)aiter.Value();
+      },
+      "");
+  EXPECT_DEATH(
+      {
+        StateIterator<NGramFst<StdArc>> siter(loudsfst);
+        while (!siter.Done()) siter.Next();
+        (void)siter.Value();
+      },
+      "");
+  EXPECT_DEATH(
+      {
+        NGramFstMatcher<StdArc> matcher(loudsfst, MATCH_INPUT);
+        matcher.SetState(kNoStateId);
+      },
+      "");
+  EXPECT_DEATH(
+      {
+        NGramFstMatcher<StdArc> matcher(loudsfst, MATCH_INPUT);
+        matcher.SetState(nstates);
+      },
+      "");
+  EXPECT_DEATH(
+      {
+        NGramFstMatcher<StdArc> matcher(loudsfst, MATCH_INPUT);
+        (void)matcher.Find(1);
+      },
+      "");
+}
+#endif
 
 }  // namespace fst
