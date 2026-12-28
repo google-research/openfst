@@ -32,6 +32,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "absl/base/macros.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/hash/hash.h"
@@ -267,9 +268,15 @@ class VectorBiTable {
       : fp_(table.fp_), fp2id_(table.fp2id_), id2entry_(table.id2entry_) {}
 
   I FindId(const T& entry, bool insert = true) {
-    ssize_t fp = (fp_)(entry);
-    if (fp >= fp2id_.size()) fp2id_.resize(fp + 1);
-    I& id_ref = fp2id_[fp];
+    const ssize_t fp = (fp_)(entry);
+    ABSL_HARDENING_ASSERT(fp >= 0);
+    if (fp < 0) return -1;
+    const size_t idx = static_cast<size_t>(fp);
+    if (idx >= fp2id_.size()) {
+      if (!insert) return -1;
+      fp2id_.resize(idx + 1);
+    }
+    I& id_ref = fp2id_[idx];
     if (id_ref == 0) {  // T not found.
       if (insert) {     // Stores and assigns a new ID.
         id2entry_.push_back(entry);
@@ -338,18 +345,32 @@ class VectorHashBiTable {
 
   I FindId(const T& entry, bool insert = true) {
     if ((selector_)(entry)) {  // Uses the vector if selector_(entry) == true.
-      uint64_t fp = (fp_)(entry);
-      if (fp2id_.size() <= fp) fp2id_.resize(fp + 1, 0);
-      if (fp2id_[fp] == 0) {  // T not found.
-        if (insert) {         // Stores and assigns a new ID.
+      const auto raw_fp = (fp_)(entry);
+      if constexpr (std::is_signed_v<std::decay_t<decltype(raw_fp)>>) {
+        ABSL_HARDENING_ASSERT(raw_fp >= 0);
+        if (raw_fp < 0) return kNoId;
+      }
+      const uint64_t fp = static_cast<uint64_t>(raw_fp);
+      ABSL_HARDENING_ASSERT(
+          fp < static_cast<uint64_t>(std::numeric_limits<size_t>::max()));
+      if (fp >= static_cast<uint64_t>(std::numeric_limits<size_t>::max())) {
+        return kNoId;
+      }
+      const size_t idx = static_cast<size_t>(fp);
+      if (fp2id_.size() <= idx) {
+        if (!insert) return kNoId;
+        fp2id_.resize(idx + 1, 0);
+      }
+      if (fp2id_[idx] == 0) {  // T not found.
+        if (insert) {          // Stores and assigns a new ID.
           id2entry_.push_back(entry);
-          fp2id_[fp] = id2entry_.size();
+          fp2id_[idx] = id2entry_.size();
         } else {
           return kNoId;
         }
       }
-      return fp2id_[fp] - 1;  // NB: assoc_value = ID + 1.
-    } else {                  // Uses the hash table otherwise.
+      return fp2id_[idx] - 1;  // NB: assoc_value = ID + 1.
+    } else {                   // Uses the hash table otherwise.
       current_entry_ = &entry;
       if (const auto it = keys_.find(kCurrentKey); it != keys_.end()) {
         return *it;

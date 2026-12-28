@@ -376,6 +376,8 @@ cc_test(
         "//openfst/compat:file_path",
         "//openfst/lib",
         "//openfst/lib:weight",
+        "@com_google_absl//absl/base:config",
+        "@com_google_absl//absl/types:span",
         "@com_google_googletest//:gtest",
     ],
 )
@@ -457,6 +459,7 @@ cc_test(
     deps = [
         ":fst_from_tuples",
         "//openfst/lib:lib_lite",
+        "@com_google_absl//absl/base:config",
         "@com_google_benchmark//:benchmark",
         "@com_google_googletest//:gtest_main",
     ],
@@ -491,6 +494,7 @@ cc_test(
     deps = [
         ":test_main",
         "//openfst/lib",
+        "@com_google_absl//absl/base:config",
         "@com_google_absl//absl/hash",
         "@com_google_googletest//:gtest",
     ],
@@ -505,6 +509,7 @@ cc_test(
     deps = [
         ":test_main",
         "//openfst/lib",
+        "@com_google_absl//absl/base:config",
         "@com_google_googletest//:gtest",
     ],
 )
@@ -567,6 +572,7 @@ cc_test(
         ":test_main",
         "//openfst/lib",
         "//openfst/lib:util",
+        "@com_google_absl//absl/base:config",
         "@com_google_absl//absl/flags:flag",
         "@com_google_absl//absl/flags:reflection",
         "@com_google_absl//absl/types:span",
@@ -1133,6 +1139,7 @@ cc_test(
         ":test_main",
         "//openfst/lib",
         "//openfst/lib:symbol-table",
+        "@com_google_absl//absl/base:config",
         "@com_google_googletest//:gtest",
     ],
 )
@@ -1246,6 +1253,7 @@ cc_test(
     deps = [
         ":test_main",
         "//openfst/lib",
+        "@com_google_absl//absl/base:config",
         "@com_google_absl//absl/log",
         "@com_google_absl//absl/random",
         "@com_google_googletest//:gtest",
@@ -1571,6 +1579,7 @@ cc_test(
     deps = [
         ":test_main",
         "//openfst/lib",
+        "@com_google_absl//absl/base:config",
         "@com_google_absl//absl/log",
         "@com_google_googletest//:gtest",
     ],
@@ -1883,6 +1892,7 @@ cc_test(
         ":test_main",
         "//openfst/compat:file_path",
         "//openfst/lib",
+        "@com_google_absl//absl/base:config",
         "@com_google_googletest//:gtest",
     ],
 )
@@ -2348,6 +2358,7 @@ cc_test(
         ":test_main",
         "//openfst/compat:seed_sequences",
         "//openfst/lib:union-find",
+        "@com_google_absl//absl/base:config",
         "@com_google_absl//absl/log:flags",
         "@com_google_absl//absl/random",
         "@com_google_benchmark//:benchmark",
@@ -2401,9 +2412,11 @@ cc_test(
         "//openfst/compat:file_path",  # build_cleaner: keep
         "//openfst/lib:file-util",
         "//openfst/lib:util",
+        "@com_google_absl//absl/base:config",
         "@com_google_absl//absl/log:check",
         "@com_google_absl//absl/memory",
         "@com_google_absl//absl/strings",  # build_cleaner: keep
+        "@com_google_absl//absl/types:span",
         "@com_google_googletest//:gtest",
     ],
 )
@@ -2501,6 +2514,7 @@ cc_test(
     deps = [
         ":test_main",
         "//openfst/lib:util",
+        "@com_google_absl//absl/base:config",
         "@com_google_absl//absl/container:flat_hash_map",
         "@com_google_absl//absl/flags:flag",
         "@com_google_absl//absl/flags:reflection",
@@ -2603,6 +2617,7 @@ cc_test(
         ":test_main",
         "//openfst/lib",
         "//openfst/lib:symbol-table",
+        "@com_google_absl//absl/base:config",
         "@com_google_benchmark//:benchmark",
         "@com_google_googletest//:gtest",
     ],
@@ -2628,7 +2643,11 @@ cc_test(
     deps = [
         "//openfst/compat:file_path",
         "//openfst/lib",
+        "//openfst/lib:util",
+        "@com_google_absl//absl/base:config",
         "@com_google_absl//absl/container:flat_hash_map",
+        "@com_google_absl//absl/flags:flag",
+        "@com_google_absl//absl/flags:reflection",
         "@com_google_googletest//:gtest_main",
     ],
 )

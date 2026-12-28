@@ -34,9 +34,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <type_traits>
+#include <utility>
 
+#include "absl/base/macros.h"
+#include "absl/types/span.h"
 #include "openfst/lib/cache.h"
 #include "openfst/lib/fst-decl.h"
 #include "openfst/lib/fst.h"
@@ -58,10 +62,10 @@ class ArcRangeIterator {
   using reference = const value_type&;
   using iterator_category = std::random_access_iterator_tag;
 
-  ArcRangeIterator(std::shared_ptr<ArcIter> arcs, int pos)
-      : arcs_(arcs), pos_(pos) {}
+  ArcRangeIterator(std::shared_ptr<ArcIter> arcs, difference_type pos)
+      : arcs_(std::move(arcs)), pos_(pos) {}
 
-  ArcRangeIterator(const ArcRangeIterator& other, int pos)
+  ArcRangeIterator(const ArcRangeIterator& other, difference_type pos)
       : arcs_(other.arcs_), pos_(pos) {}
 
   ArcRangeIterator& operator++() {
@@ -97,25 +101,39 @@ class ArcRangeIterator {
   }
 
   reference operator*() const {
-    arcs_->Seek(pos_);
+    ABSL_HARDENING_ASSERT(pos_ >= 0);
+    arcs_->Seek(static_cast<size_t>(pos_));
+    ABSL_HARDENING_ASSERT(!arcs_->Done());
     return arcs_->Value();
   }
 
   pointer operator->() const {
-    arcs_->Seek(pos_);
+    ABSL_HARDENING_ASSERT(pos_ >= 0);
+    arcs_->Seek(static_cast<size_t>(pos_));
+    ABSL_HARDENING_ASSERT(!arcs_->Done());
     return &arcs_->Value();
   }
 
   reference operator[](difference_type d) const {
-    arcs_->Seek(pos_ + d);
+    if (d >= 0) {
+      ABSL_HARDENING_ASSERT(pos_ <=
+                            std::numeric_limits<difference_type>::max() - d);
+    } else {
+      ABSL_HARDENING_ASSERT(pos_ >=
+                            std::numeric_limits<difference_type>::min() - d);
+    }
+    const difference_type target = pos_ + d;
+    ABSL_HARDENING_ASSERT(target >= 0);
+    arcs_->Seek(static_cast<size_t>(target));
+    ABSL_HARDENING_ASSERT(!arcs_->Done());
     return arcs_->Value();
   }
 
-  int position() const { return pos_; }
+  difference_type position() const { return pos_; }
 
  private:
   std::shared_ptr<ArcIter> arcs_;
-  int pos_;
+  difference_type pos_;
 };
 
 template <class T>
@@ -178,16 +196,49 @@ class ArcPointerRange {
                   uint32_t flags = 0 /* unused */) {
     ArcIteratorData<Arc> data;
     fst.InitArcIterator(state, &data);
-    begin_ = data.arcs;
-    end_ = data.arcs + data.narcs;
+    ABSL_HARDENING_ASSERT(data.base == nullptr);
+    arcs_ = absl::MakeConstSpan(data.arcs, data.narcs);
+    ref_count_ = data.ref_count;
   }
 
-  Iterator begin() const { return begin_; }
-  Iterator end() const { return end_; }
+  ArcPointerRange(const ArcPointerRange& other)
+      : arcs_(other.arcs_), ref_count_(other.ref_count_) {
+    if (ref_count_ != nullptr) ++(*ref_count_);
+  }
+
+  ArcPointerRange& operator=(const ArcPointerRange& other) {
+    if (this != &other) {
+      if (ref_count_ != nullptr) --(*ref_count_);
+      arcs_ = other.arcs_;
+      ref_count_ = other.ref_count_;
+      if (ref_count_ != nullptr) ++(*ref_count_);
+    }
+    return *this;
+  }
+
+  ArcPointerRange(ArcPointerRange&& other) noexcept
+      : arcs_(std::exchange(other.arcs_, {})),
+        ref_count_(std::exchange(other.ref_count_, nullptr)) {}
+
+  ArcPointerRange& operator=(ArcPointerRange&& other) noexcept {
+    if (this != &other) {
+      if (ref_count_ != nullptr) --(*ref_count_);
+      arcs_ = std::exchange(other.arcs_, {});
+      ref_count_ = std::exchange(other.ref_count_, nullptr);
+    }
+    return *this;
+  }
+
+  ~ArcPointerRange() {
+    if (ref_count_ != nullptr) --(*ref_count_);
+  }
+
+  Iterator begin() const { return arcs_.begin(); }
+  Iterator end() const { return arcs_.end(); }
 
  private:
-  Iterator begin_;
-  Iterator end_;
+  absl::Span<const Arc> arcs_;
+  int* ref_count_ = nullptr;
 };
 
 // ArcRange using ArcRangeIterator. Used for default ArcRange specializations.
@@ -206,7 +257,12 @@ class ArcIterRange {
   }
 
   Iterator begin() { return Iterator(iter_, 0); }
-  Iterator end() { return Iterator(iter_, num_arcs_); }
+  Iterator end() {
+    ABSL_HARDENING_ASSERT(
+        num_arcs_ <=
+        static_cast<size_t>(std::numeric_limits<std::ptrdiff_t>::max()));
+    return Iterator(iter_, static_cast<std::ptrdiff_t>(num_arcs_));
+  }
 
  private:
   std::shared_ptr<ArcIterator<F>> iter_;

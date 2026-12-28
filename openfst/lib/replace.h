@@ -29,9 +29,11 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/macros.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/hash/hash.h"
 #include "absl/log/log.h"
+#include "absl/types/span.h"
 #include "openfst/lib/arc.h"
 #include "openfst/lib/bi-table.h"
 #include "openfst/lib/cache.h"
@@ -1083,8 +1085,8 @@ class ArcIterator<ReplaceFst<Arc, StateTable, CacheStore>> {
         s_(s),
         pos_(0),
         offset_(0),
+        num_arcs_(0),
         flags_(kArcValueFlags),
-        arcs_(nullptr),
         data_flags_(0),
         final_flags_(0) {
     cache_data_.ref_count = nullptr;
@@ -1101,7 +1103,8 @@ class ArcIterator<ReplaceFst<Arc, StateTable, CacheStore>> {
               typename CacheStore::State,
               CacheStore>::InitArcIterator(s_, &cache_data_);
       num_arcs_ = cache_data_.narcs;
-      arcs_ = cache_data_.arcs;      // arcs_ is a pointer to the cached arcs.
+      // arcs_ is a view of the cached arcs.
+      arcs_ = absl::MakeConstSpan(cache_data_.arcs, cache_data_.narcs);
       data_flags_ = kArcValueFlags;  // All the arc member values are valid.
     } else {  // Otherwise delay decision until Value() is called.
       tuple_ = fst_.GetImpl()->GetStateTable()->Tuple(s_);
@@ -1115,8 +1118,8 @@ class ArcIterator<ReplaceFst<Arc, StateTable, CacheStore>> {
         // efficient.
         const auto* rfst = fst_.GetImpl()->GetFst(tuple_.fst_id);
         rfst->InitArcIterator(tuple_.fst_state, &local_data_);
-        // arcs_ is a pointer to the arcs in the underlying machine.
-        arcs_ = local_data_.arcs;
+        // arcs_ is a view of the arcs in the underlying machine.
+        arcs_ = absl::MakeConstSpan(local_data_.arcs, local_data_.narcs);
         // Computes the final arc (but not its destination state) if a final arc
         // is required.
         bool has_final_arc = fst_.GetMutableImpl()->ComputeFinalArc(
@@ -1149,15 +1152,16 @@ class ArcIterator<ReplaceFst<Arc, StateTable, CacheStore>> {
     //                                               &cache_data_);
     //
     fst_.InitArcIterator(s_, &cache_data_);  // Expand and cache state.
-    arcs_ = cache_data_.arcs;      // arcs_ is a pointer to the cached arcs.
+    // arcs_ is a view of the cached arcs.
+    arcs_ = absl::MakeConstSpan(cache_data_.arcs, cache_data_.narcs);
     data_flags_ = kArcValueFlags;  // All the arc member values are valid.
     offset_ = 0;                   // No offset.
   }
 
   void Init() {
     if (flags_ & kArcNoCache) {  // If caching is disabled
-      // arcs_ is a pointer to the arcs in the underlying machine.
-      arcs_ = local_data_.arcs;
+      // arcs_ is a view of the arcs in the underlying machine.
+      arcs_ = absl::MakeConstSpan(local_data_.arcs, local_data_.narcs);
       // Sets the arcs value flags that hold for arcs_.
       data_flags_ = kArcWeightValue;
       if (!fst_.GetMutableImpl()->EpsilonOnCallInput()) {
@@ -1174,6 +1178,7 @@ class ArcIterator<ReplaceFst<Arc, StateTable, CacheStore>> {
   bool Done() const { return pos_ >= num_arcs_; }
 
   const Arc& Value() const {
+    ABSL_HARDENING_ASSERT(pos_ < num_arcs_);
     // If data_flags_ is 0, non-caching was not requested.
     if (!data_flags_) {
       // TODO: Revisit this.
@@ -1183,7 +1188,7 @@ class ArcIterator<ReplaceFst<Arc, StateTable, CacheStore>> {
       }
       ExpandAndCache();
     }
-    if (pos_ - offset_ >= 0) {  // The requested arc is not the final arc.
+    if (pos_ >= offset_) {  // The requested arc is not the final arc.
       const auto& arc = arcs_[pos_ - offset_];
       if ((data_flags_ & flags_) == (flags_ & kArcValueFlags)) {
         // If the value flags match the recquired value flags then returns the
@@ -1239,16 +1244,16 @@ class ArcIterator<ReplaceFst<Arc, StateTable, CacheStore>> {
   StateId s_;                                           // State in the FST.
   mutable StateTuple tuple_;  // Tuple corresponding to state_.
 
-  ssize_t pos_;             // Current position.
-  mutable ssize_t offset_;  // Offset between position in iterator and in arcs_.
-  ssize_t num_arcs_;        // Number of arcs at state_.
-  uint8_t flags_;           // Behavorial flags for the arc iterator
-  mutable Arc arc_;         // Memory to temporarily store computed arcs.
+  size_t pos_;             // Current position.
+  mutable size_t offset_;  // Offset between position in iterator and in arcs_.
+  size_t num_arcs_;        // Number of arcs at state_.
+  uint8_t flags_;          // Behavorial flags for the arc iterator
+  mutable Arc arc_;        // Memory to temporarily store computed arcs.
 
   mutable ArcIteratorData<Arc> cache_data_;  // Arc iterator data in cache.
   mutable ArcIteratorData<Arc> local_data_;  // Arc iterator data in local FST.
 
-  mutable const Arc* arcs_;      // Array of arcs.
+  mutable absl::Span<const Arc> arcs_;  // View of arcs.
   mutable uint8_t data_flags_;   // Arc value flags valid for data in arcs_.
   mutable Arc final_arc_;        // Final arc (when required).
   mutable uint8_t final_flags_;  // Arc value flags valid for final_arc_.

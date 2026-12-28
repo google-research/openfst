@@ -20,11 +20,14 @@
 #include "openfst/lib/bi-table.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
+#include <limits>
 #include <string>
 #include <type_traits>
 
 #include "gtest/gtest.h"
+#include "absl/base/options.h"
 #include "absl/hash/hash.h"
 
 namespace fst {
@@ -247,6 +250,66 @@ TEST(BiTableTest, SelfReferentialTablesAreNotAssignable) {
   EXPECT_FALSE(std::is_copy_assignable_v<VectorHashTable>);
   EXPECT_FALSE(std::is_move_assignable_v<VectorHashTable>);
 }
+
+struct AlwaysVectorSelector {
+  template <typename T>
+  bool operator()(const T&) const {
+    return true;
+  }
+};
+
+struct IdentitySsizeFingerprint {
+  ssize_t operator()(ssize_t x) const { return x; }
+};
+
+struct IdentitySizeFingerprint {
+  size_t operator()(size_t x) const { return x; }
+};
+
+TEST(BiTableTest, VectorBiTablesFindIdWithoutInsertDoesNotGrow) {
+  // Huge valid fingerprints with insert=false must return -1 / kNoId without
+  // resizing fp2id_ (which would fail allocation).
+  VectorBiTable<int, ssize_t, IdentitySsizeFingerprint> vec_table;
+  EXPECT_EQ(
+      vec_table.FindId(std::numeric_limits<ssize_t>::max(), /*insert=*/false),
+      -1);
+
+  using HashVecTable = VectorHashBiTable<int, size_t, AlwaysVectorSelector,
+                                         IdentitySizeFingerprint>;
+  HashVecTable hash_vec_table;
+  EXPECT_EQ(hash_vec_table.FindId(std::numeric_limits<size_t>::max() - 1,
+                                  /*insert=*/false),
+            HashVecTable::kNoId);
+}
+
+#if defined(GTEST_HAS_DEATH_TEST) &&                  \
+    (!defined(NDEBUG) || ABSL_OPTION_HARDENED == 1 || \
+     ABSL_OPTION_HARDENED == 2)
+TEST(BiTableDeathTest, VectorBiTableRejectsNegativeFingerprint) {
+  VectorBiTable<int, int, IntFingerprint> table;
+  ASSERT_EQ(table.FindId(2, /*insert=*/true), 0);
+  EXPECT_DEATH((void)table.FindId(-1, /*insert=*/false), "");
+  EXPECT_DEATH((void)table.FindId(-1, /*insert=*/true), "");
+  EXPECT_DEATH((void)table.FindId(-5, /*insert=*/true), "");
+}
+
+TEST(BiTableDeathTest, VectorHashBiTableRejectsInvalidFingerprint) {
+  using SignedTable =
+      VectorHashBiTable<int, int, AlwaysVectorSelector, IntFingerprint>;
+  SignedTable signed_table;
+  ASSERT_EQ(signed_table.FindId(2, /*insert=*/true), 0);
+  EXPECT_DEATH((void)signed_table.FindId(-1, /*insert=*/false), "");
+  EXPECT_DEATH((void)signed_table.FindId(-2, /*insert=*/true), "");
+
+  using UnsignedTable = VectorHashBiTable<int, size_t, AlwaysVectorSelector,
+                                          IdentitySizeFingerprint>;
+  UnsignedTable unsigned_table;
+  ASSERT_EQ(unsigned_table.FindId(2, /*insert=*/true), 0);
+  EXPECT_DEATH((void)unsigned_table.FindId(std::numeric_limits<size_t>::max(),
+                                           /*insert=*/false),
+               "");
+}
+#endif
 
 }  // namespace
 }  // namespace fst

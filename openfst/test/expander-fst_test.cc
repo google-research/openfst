@@ -14,9 +14,12 @@
 
 #include "openfst/lib/expander-fst.h"
 
+#include <cstddef>
 #include <memory>
+#include <type_traits>
 
 #include "gtest/gtest.h"
+#include "absl/base/options.h"
 #include "openfst/lib/arc.h"
 #include "openfst/lib/cache.h"
 #include "openfst/lib/equal.h"
@@ -293,6 +296,14 @@ TEST_F(ExpanderFstTest, ArcIteratorSpecialization) {
   EXPECT_EQ(aiter_test.Value().nextstate, aiter_expect.Value().nextstate);
 }
 
+TEST_F(ExpanderFstTest, ArcIteratorIsNotCopyableOrMovable) {
+  using Iter = ArcIterator<ExpanderFst<TestExpand>>;
+  static_assert(!std::is_copy_constructible_v<Iter>);
+  static_assert(!std::is_copy_assignable_v<Iter>);
+  static_assert(!std::is_move_constructible_v<Iter>);
+  static_assert(!std::is_move_assignable_v<Iter>);
+}
+
 TEST_F(ExpanderFstTest, HashExpanderCache) {
   ExpanderFst<TestExpand> expect(std::make_shared<TestExpand>());
   VectorFst<StdArc> vfst(expect);
@@ -349,5 +360,36 @@ TEST_F(ExpanderFstTest, WrapCacheStoreTest) {
   EXPECT_TRUE(Equal(fst, vfst));  // uncached
   EXPECT_TRUE(Equal(fst, vfst));  // cached
 }
+
+#if defined(GTEST_HAS_DEATH_TEST) &&                  \
+    (!defined(NDEBUG) || ABSL_OPTION_HARDENED == 1 || \
+     ABSL_OPTION_HARDENED == 2)
+using ExpanderFstDeathTest = ExpanderFstTest;
+
+TEST_F(ExpanderFstDeathTest, ArcIteratorOutOfBoundsValue) {
+  ExpanderFst<TestExpand> fst(std::make_shared<TestExpand>());
+  EXPECT_DEATH(
+      {
+        ArcIterator<ExpanderFst<TestExpand>> aiter(fst, 0);
+        aiter.Seek(2);
+        (void)aiter.Value();
+      },
+      "");
+  // Regression test for int32_t narrowing in Seek(size_t): 1 << 31 previously
+  // narrowed to a negative index.
+  EXPECT_DEATH(
+      {
+        ArcIterator<ExpanderFst<TestExpand>> aiter(fst, 0);
+        aiter.Seek(size_t{1} << 31);
+        (void)aiter.Value();
+      },
+      "");
+}
+
+TEST_F(ExpanderFstDeathTest, VectorExpanderCacheRejectsNegativeStateId) {
+  ExpanderFst<TestExpand> fst(std::make_shared<TestExpand>());
+  EXPECT_DEATH((void)fst.NumArcs(kNoStateId), "");
+}
+#endif
 
 }  // namespace fst

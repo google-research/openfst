@@ -23,15 +23,19 @@
 #include <sys/types.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <list>
 #include <map>
 #include <memory>
 #include <numeric>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
+#include "absl/base/macros.h"
 #include "absl/container/flat_hash_set.h"
 #include "openfst/lib/arcfilter.h"
 #include "openfst/lib/arcsort.h"
@@ -124,14 +128,21 @@ class RelationDeterminizeFilter {
   FilterState Start() const { return FilterState(fst_->Start()); }
 
   void SetState(StateId s, const StateTuple& tuple) {
+    ABSL_HARDENING_ASSERT(s >= 0);
     if (s_ != s) {
       s_ = s;
       tuple_ = &tuple;
       const auto head = tuple.filter_state.GetState();
       is_final_ = fst_->Final(head) != Weight::Zero();
       if (head_) {
-        if (head_->size() <= s) head_->resize(s + 1, kNoStateId);
-        (*head_)[s] = head;
+        if constexpr (sizeof(StateId) > sizeof(size_t)) {
+          ABSL_HARDENING_ASSERT(
+              static_cast<uint64_t>(s) <
+              static_cast<uint64_t>(std::numeric_limits<size_t>::max()));
+        }
+        const size_t idx = static_cast<size_t>(s);
+        if (head_->size() <= idx) head_->resize(idx + 1, kNoStateId);
+        (*head_)[idx] = head;
       }
     }
   }
@@ -443,13 +454,20 @@ void Disambiguator<Arc>::PreDisambiguate(const ExpandedFst<Arc>& ifst,
             ? kNoStateId
             : *std::max_element(state_map.begin(), state_map.end());
     std::vector<StateId> remapped_head(ofst->NumStates(), kNoStateId);
-    if (max_new_s >= remapped_head.size()) {
-      remapped_head.resize(max_new_s + 1, kNoStateId);
+    if (max_new_s >= 0 && static_cast<std::make_unsigned_t<StateId>>(
+                              max_new_s) >= remapped_head.size()) {
+      if constexpr (sizeof(StateId) > sizeof(size_t)) {
+        ABSL_HARDENING_ASSERT(
+            static_cast<uint64_t>(max_new_s) <
+            static_cast<uint64_t>(std::numeric_limits<size_t>::max()));
+      }
+      remapped_head.resize(static_cast<size_t>(max_new_s) + 1, kNoStateId);
     }
-    for (StateId s = 0; s < state_map.size(); ++s) {
+    for (size_t s = 0; s < state_map.size(); ++s) {
       const auto new_s = state_map[s];
-      if (new_s != kNoStateId) {
-        remapped_head[new_s] = s < head_.size() ? head_[s] : kNoStateId;
+      if (new_s >= 0) {
+        remapped_head[static_cast<size_t>(new_s)] =
+            s < head_.size() ? head_[s] : kNoStateId;
       }
     }
     head_ = std::move(remapped_head);
