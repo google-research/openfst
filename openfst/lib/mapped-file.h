@@ -18,14 +18,19 @@
 #ifndef OPENFST_LIB_MAPPED_FILE_H_
 #define OPENFST_LIB_MAPPED_FILE_H_
 
+#include <cstddef>
+#include <cstdint>
+#include <istream>
+#include <limits>
+#include <string>
+
+#include "absl/base/attributes.h"
+#include "absl/base/macros.h"
 #include "absl/base/nullability.h"
+#include "absl/types/span.h"
 #ifdef _WIN32
 #include <windows.h>
 #endif
-
-#include <cstddef>
-#include <istream>
-#include <string>
 
 namespace fst {
 
@@ -54,6 +59,37 @@ class MappedFile {
 
   const void* data() const { return region_.data; }
 
+  // Returns the usable byte size starting at `data()`. For regions created by
+  // `Borrow(void*)`, the size is unknown and 0 is returned.
+  size_t size() const {
+    return is_mmap() ? region_.size - region_.offset : region_.size;
+  }
+
+  // Returns a typed read-only view of the region. When non-empty, requires
+  // `size()` to be a multiple of `sizeof(T)` and `data()` to be aligned to
+  // `alignof(T)`.
+  template <typename T>
+  absl::Span<const T> AsSpan() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    const size_t n = size();
+    if (n == 0) return {};
+    ABSL_HARDENING_ASSERT(n % sizeof(T) == 0);
+    ABSL_HARDENING_ASSERT(
+        reinterpret_cast<uintptr_t>(region_.data) % alignof(T) == 0);
+    return absl::MakeConstSpan(static_cast<const T*>(region_.data),
+                               n / sizeof(T));
+  }
+
+  // Returns a typed writable view of an allocated region. Requires that the
+  // region is not backed by a read-only file mapping, and when non-empty that
+  // `size()` is a multiple of `sizeof(T)` and `data()` is aligned to
+  // `alignof(T)`.
+  template <typename T>
+  absl::Span<T> AsMutableSpan() ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    ABSL_HARDENING_ASSERT(!is_mmap());
+    const absl::Span<const T> s = AsSpan<T>();
+    return absl::MakeSpan(const_cast<T*>(s.data()), s.size());
+  }
+
   // Returns a MappedFile object that contains the contents of the input stream
   // strm starting from the current file position with size bytes. The memorymap
   // bool is advisory, and Map will default to allocating and reading. The
@@ -77,10 +113,13 @@ class MappedFile {
 
   // Creates a MappedFile object with a new'ed block of memory with enough
   // space for count elements of type T, correctly aligned for the type.
+  // Requires `count <= std::numeric_limits<size_t>::max() / sizeof(T)`.
   // This is RECOMMENDED FOR INTERNAL USE ONLY as it may change in future
   // releases.
   template <typename T>
   static MappedFile* AllocateType(size_t count) {
+    ABSL_HARDENING_ASSERT(count <=
+                          std::numeric_limits<size_t>::max() / sizeof(T));
     return Allocate(sizeof(T) * count, alignof(T));
   }
 
@@ -100,6 +139,8 @@ class MappedFile {
 
  private:
   explicit MappedFile(const MemoryRegion& region);
+
+  bool is_mmap() const { return region_.mmap != nullptr && region_.size != 0; }
 
   MemoryRegion region_;
   MappedFile(const MappedFile&) = delete;
