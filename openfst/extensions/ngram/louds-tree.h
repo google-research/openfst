@@ -18,13 +18,14 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <ios>
 #include <istream>
 #include <limits>
 #include <memory>
 #include <ostream>
 #include <utility>
+#include <vector>
 
-#include "absl/memory/memory.h"
 #include "absl/types/span.h"
 #include "openfst/extensions/ngram/bitmap-index.h"
 
@@ -39,12 +40,10 @@ class LoudsTree {
  public:
   LoudsTree() : initialized_(false) {}
 
-  LoudsTree(const LoudsTree& other) : initialized_(other.initialized_) {
+  LoudsTree(const LoudsTree& other)
+      : bm_(other.bm_), initialized_(other.initialized_) {
     if (other.initialized_) {
-      const size_t array_size = other.bitmap_.ArraySize();
-      bm_ = absl::make_unique_for_overwrite<uint64_t[]>(array_size);
-      std::copy_n(other.bm_.get(), array_size, bm_.get());
-      bitmap_.BuildIndex(bm_.get(), other.bitmap_.Bits());
+      bitmap_.BuildIndex(bm_, other.bitmap_.Bits());
     }
   }
 
@@ -61,34 +60,48 @@ class LoudsTree {
   // would have degree sequence {2, 0, 2, 0, 0}
   // Returns true if the initialization is successful.
   bool Init(absl::Span<const size_t> degreeseq) {
-    size_t nodes = degreeseq.size();
-    bm_ = std::make_unique<uint64_t[]>(BitmapIndex::StorageSize(2 * nodes + 1));
-    if (nodes == 0) {
-      initialized_ = true;
-      return true;
+    const size_t nodes = degreeseq.size();
+    // BitmapIndex requires num_bits = 2 * nodes + 1 < 2^32.
+    if (static_cast<uint64_t>(nodes) > kMaxNodes) {
+      initialized_ = false;
+      return false;
     }
-    size_t degsum = degreeseq[0];
-    size_t currentrun = degreeseq[0];
-    for (size_t i = 1; i < nodes; ++i) {
-      degsum += degreeseq[i];
-      currentrun += degreeseq[i] - 1;
-      if (currentrun <= 0 && i < nodes - 1) {
+    if (nodes > 0) {
+      // A BFS degree sequence encodes a valid tree iff every visited node has
+      // an available parent slot (starting with 1 slot for the root) and the
+      // total number of edges equals `nodes - 1`.
+      size_t degsum = 0;
+      size_t open_slots = 1;
+      for (size_t i = 0; i < nodes; ++i) {
+        if (open_slots == 0 || degreeseq[i] > nodes - 1 - degsum) {
+          initialized_ = false;
+          return false;
+        }
+        --open_slots;
+        degsum += degreeseq[i];
+        open_slots += degreeseq[i];
+      }
+      if (degsum != nodes - 1) {
         initialized_ = false;
         return false;
       }
     }
-    if (degsum != nodes - 1) {
-      initialized_ = false;
-      return false;
-    }
 
-    size_t cur = 2;
-    BitmapIndex::Set(bm_.get(), 0);
-    for (auto deg : degreeseq) {
-      for (int i = 0; i < deg; ++i) BitmapIndex::Set(bm_.get(), cur++);
-      ++cur;
+    const size_t num_bits = 2 * nodes + 1;
+    const size_t storage_size = BitmapIndex::StorageSize(num_bits);
+    std::vector<uint64_t> bm(storage_size, 0);
+    if (nodes > 0) {
+      size_t cur = 2;
+      BitmapIndex::Set(absl::MakeSpan(bm), 0);
+      for (const size_t deg : degreeseq) {
+        for (size_t i = 0; i < deg; ++i) {
+          BitmapIndex::Set(absl::MakeSpan(bm), cur++);
+        }
+        ++cur;
+      }
     }
-    bitmap_.BuildIndex(bm_.get(), 2 * nodes + 1);
+    bm_ = std::move(bm);
+    bitmap_.BuildIndex(bm_, num_bits);
     initialized_ = true;
     return true;
   }
@@ -194,38 +207,91 @@ class LoudsTree {
   bool IsInitialized() const { return initialized_; }
 
   bool Write(std::ostream& strm) const {
-    uint64_t nodes = NumNodes();
+    if (!initialized_ || bm_.empty()) return false;
+    const uint64_t nodes = NumNodes();
     strm.write(reinterpret_cast<const char*>(&nodes), sizeof(nodes));
-    strm.write(reinterpret_cast<const char*>(bm_.get()),
-               sizeof(bm_[0]) * BitmapIndex::StorageSize(NumNodes() * 2 + 1));
-    return strm ? true : false;
+    strm.write(reinterpret_cast<const char*>(bm_.data()),
+               static_cast<std::streamsize>(
+                   sizeof(bm_[0]) * BitmapIndex::StorageSize(
+                                        static_cast<size_t>(nodes * 2 + 1))));
+    return static_cast<bool>(strm);
   }
 
   static std::shared_ptr<LoudsTree> Read(std::istream& strm) {
-    uint64_t nodes;
+    uint64_t nodes = 0;
     strm.read(reinterpret_cast<char*>(&nodes), sizeof(nodes));
-    const size_t storage_size = BitmapIndex::StorageSize(nodes * 2 + 1);
-    auto bm = absl::make_unique_for_overwrite<uint64_t[]>(storage_size);
-    strm.read(reinterpret_cast<char*>(bm.get()),
-              sizeof(bm[0]) * BitmapIndex::StorageSize(nodes * 2 + 1));
     if (!strm) return nullptr;
+    if (nodes > kMaxNodes) {
+      strm.setstate(std::ios::failbit);
+      return nullptr;
+    }
+    const size_t num_bits = static_cast<size_t>(nodes * 2 + 1);
+    const size_t storage_size = BitmapIndex::StorageSize(num_bits);
+    // Read in bounded chunks so a short/truncated stream with a large `nodes`
+    // header cannot trigger an upfront multi-hundred-MiB allocation.
+    constexpr size_t kReadChunkWords = size_t{1} << 16;  // 512 KiB
+    std::vector<uint64_t> bm;
+    size_t words_read = 0;
+    while (words_read < storage_size) {
+      const size_t chunk = std::min(kReadChunkWords, storage_size - words_read);
+      bm.resize(words_read + chunk);
+      strm.read(reinterpret_cast<char*>(bm.data() + words_read),
+                static_cast<std::streamsize>(sizeof(bm[0]) * chunk));
+      if (!strm) return nullptr;
+      words_read += chunk;
+    }
+    const size_t rem = num_bits % BitmapIndex::kStorageBitSize;
+    if ((rem != 0 && (bm.back() >> rem) != 0) ||
+        !IsValidLoudsBitmap(bm, static_cast<size_t>(nodes))) {
+      strm.setstate(std::ios::failbit);
+      return nullptr;
+    }
     auto lt = std::make_shared<LoudsTree>();
-    lt->Init(std::move(bm), nodes);
+    lt->Init(std::move(bm), static_cast<size_t>(nodes));
     return lt;
   }
 
  private:
+  // Maximum supported node count so `2 * nodes + 1 <= 2^32 - 513`, keeping
+  // `num_bits_ + kBitsPerRankIndexEntry - 1` within 32-bit `size_t` in
+  // `BitmapIndex::FindInvertedRankIndexEntry` (kBitsPerRankIndexEntry == 512).
+  static constexpr uint64_t kMaxNodes = (uint64_t{1} << 31) - 257;
+
+  // Verifies that `bm` (whose padding bits beyond `2 * nodes + 1` are already
+  // known to be zero) encodes a valid LOUDS tree matching `Init(degreeseq)`.
+  static bool IsValidLoudsBitmap(absl::Span<const uint64_t> bm, size_t nodes) {
+    if (nodes == 0) {
+      return !bm.empty() && bm[0] == 0;
+    }
+    if (!BitmapIndex::Get(bm, 0) || BitmapIndex::Get(bm, 1)) return false;
+    // After the super-root prefix `10`, `ones = 1` (the root node) and
+    // `zeros = 1`. Every 1-bit in `[2, 2 * nodes - 1]` adds a child node and
+    // every 0-bit terminates a node's child list; `zeros <= ones` holds at
+    // every prefix iff no node is visited without an available parent slot.
+    size_t ones = 1;
+    size_t zeros = 1;
+    for (size_t idx = 2; idx < 2 * nodes; ++idx) {
+      if (BitmapIndex::Get(bm, idx)) {
+        if (++ones > nodes) return false;
+      } else {
+        if (++zeros > ones) return false;
+      }
+    }
+    return ones == nodes && !BitmapIndex::Get(bm, 2 * nodes);
+  }
+
   // Initialize given the bit representation of the tree, used only for
   // read/write.
-  bool Init(std::unique_ptr<uint64_t[]> bm, size_t nodes) {
+  bool Init(std::vector<uint64_t> bm, size_t nodes) {
+    const size_t num_bits = 2 * nodes + 1;
     bm_ = std::move(bm);
-    bitmap_.BuildIndex(bm_.get(), 2 * nodes + 1);
+    bitmap_.BuildIndex(bm_, num_bits);
     initialized_ = true;
     return true;
   }
 
   BitmapIndex bitmap_;
-  std::unique_ptr<uint64_t[]> bm_;
+  std::vector<uint64_t> bm_;
   bool initialized_;
 };
 

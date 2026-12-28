@@ -24,10 +24,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <limits>
 #include <list>
 #include <memory>
 #include <utility>
 
+#include "absl/base/macros.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/types/span.h"
 
@@ -92,14 +94,25 @@ class ArcArena {
   ArcArena& operator=(ArcArena&&) = default;
 
   void ReserveArcs(size_t n) {
-    if (next_ + n < end_) return;
-    NewBlock(n);
+    if (static_cast<size_t>(end_ - next_) >= n) return;
+    const size_t length = static_cast<size_t>(next_ - arcs_);
+    constexpr size_t kMaxSize = std::numeric_limits<size_t>::max();
+    ABSL_HARDENING_ASSERT(n <= kMaxSize - length);
+    const size_t min_capacity = n <= kMaxSize - length ? length + n : kMaxSize;
+    NewBlock(min_capacity);
   }
 
   void PushArc(const Arc& arc) {
     if (next_ == end_) {
-      size_t length = next_ - arcs_;
-      NewBlock(length * 2);
+      const size_t length = static_cast<size_t>(next_ - arcs_);
+      constexpr size_t kMaxSize = std::numeric_limits<size_t>::max();
+      ABSL_HARDENING_ASSERT(length < kMaxSize);
+      const size_t min_capacity =
+          length == 0 ? 1
+                      : (length <= kMaxSize / 2
+                             ? length * 2
+                             : (length < kMaxSize ? length + 1 : kMaxSize));
+      NewBlock(min_capacity);
     }
     *next_ = arc;
     ++next_;
@@ -128,13 +141,17 @@ class ArcArena {
   }
 
  private:
-  // Allocates a new block with capacity of at least n or block_size,
-  // copying incomplete arc sequence from old block to new block.
-  void NewBlock(size_t n) {
-    const auto length = next_ - arcs_;
-    const auto new_block_size = std::max(n, block_size_);
-    total_size_ += new_block_size;
+  // Allocates a new block with capacity of at least `min_capacity`, `length`,
+  // and `block_size_`, copying any incomplete arc sequence from the old block
+  // to the new block.
+  void NewBlock(size_t min_capacity) {
+    const size_t length = static_cast<size_t>(next_ - arcs_);
+    const size_t new_block_size = std::max({min_capacity, length, block_size_});
     blocks_.emplace_back(MakeSharedBlock(new_block_size));
+    total_size_ =
+        new_block_size <= std::numeric_limits<size_t>::max() - total_size_
+            ? total_size_ + new_block_size
+            : std::numeric_limits<size_t>::max();
     std::copy(arcs_, next_, blocks_.back().get());
     arcs_ = blocks_.back().get();
     next_ = arcs_ + length;
@@ -192,28 +209,26 @@ class ArcArenaStateStore {
 
     size_t NumOutputEpsilons() const { return noepsilons_; }
 
-    size_t NumArcs() const { return narcs_; }
+    size_t NumArcs() const { return arcs_.size(); }
 
     const Arc& GetArc(size_t n) const { return arcs_[n]; }
 
-    const Arc* Arcs() const { return arcs_; }
+    const Arc* Arcs() const { return arcs_.data(); }
 
     int* MutableRefCount() const { return nullptr; }
 
    private:
-    State(Weight final_weight, int32_t niepsilons, int32_t noepsilons,
-          int32_t narcs, const Arc* arcs)
+    State(Weight final_weight, size_t niepsilons, size_t noepsilons,
+          absl::Span<const Arc> arcs)
         : final_weight_(std::move(final_weight)),
           niepsilons_(niepsilons),
           noepsilons_(noepsilons),
-          narcs_(narcs),
           arcs_(arcs) {}
 
     Weight final_weight_;
     size_t niepsilons_;
     size_t noepsilons_;
-    size_t narcs_;
-    const Arc* arcs_;
+    absl::Span<const Arc> arcs_;
 
     friend class ArcArenaStateStore<Arc>;
   };
@@ -225,16 +240,16 @@ class ArcArenaStateStore {
     // Needs a new state.
     StateBuilder builder(&arena_);
     expander.Expand(state_id, &builder);
-    const auto arcs = arena_.GetArcs();
-    size_t narcs = builder.narcs_;
+    const absl::Span<const Arc> arcs =
+        absl::MakeConstSpan(arena_.GetArcs(), builder.narcs_);
     size_t niepsilons = 0;
     size_t noepsilons = 0;
-    for (const auto& arc : absl::MakeSpan(arcs, narcs)) {
+    for (const auto& arc : arcs) {
       if (arc.ilabel == 0) ++niepsilons;
       if (arc.olabel == 0) ++noepsilons;
     }
     states_.emplace_back(
-        State(builder.final_weight_, niepsilons, noepsilons, narcs, arcs));
+        State(builder.final_weight_, niepsilons, noepsilons, arcs));
     // Places it in the cache.
     auto state = &states_.back();
     it->second = state;

@@ -14,10 +14,13 @@
 
 #include "openfst/lib/arc-arena.h"
 
+#include <cstddef>
+#include <limits>
 #include <memory>
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "absl/base/options.h"
 #include "benchmark/benchmark.h"
 #include "openfst/lib/arc.h"
 #include "openfst/lib/expander-fst.h"
@@ -90,6 +93,52 @@ TEST(ArcArenaTest, BigBlocksReuse) {
     EXPECT_GE(arena.Size(), 700 + 500 + 300);
     EXPECT_LE(arena.Size(), 2 * (700 + 500 + 300));
     arena.Clear();
+  }
+}
+
+TEST(ArcArenaTest, ReserveArcsPreservesLargeIncompleteSequence) {
+  ArcArena<StdArc> arena(/*block_size=*/16);
+  // Push 30 arcs (> block_size) so the current block has size 32 with only 2
+  // free slots remaining.
+  PushTestArcs(30, &arena);
+  // Reserving 10 more arcs must allocate space for length + 10 = 40 arcs, not
+  // max(10, 16) = 16.
+  arena.ReserveArcs(10);
+  for (int i = 30; i < 40; ++i) {
+    arena.PushArc({i, i, StdArc::Weight::Zero(), i});
+  }
+  const StdArc* arcs = arena.GetArcs();
+  for (int i = 0; i < 40; ++i) {
+    EXPECT_EQ(arcs[i].ilabel, i);
+  }
+}
+
+TEST(ArcArenaTest, CopyPreservesLargeIncompleteSequence) {
+  ArcArena<StdArc> arena(/*block_size=*/16);
+  PushTestArcs(30, &arena);
+  ArcArena<StdArc> copy(arena);
+  for (int i = 30; i < 35; ++i) {
+    arena.PushArc({i, i, StdArc::Weight::Zero(), i});
+    copy.PushArc({i + 100, i + 100, StdArc::Weight::Zero(), i + 100});
+  }
+  const StdArc* orig_arcs = arena.GetArcs();
+  const StdArc* copy_arcs = copy.GetArcs();
+  for (int i = 0; i < 30; ++i) {
+    EXPECT_EQ(orig_arcs[i].ilabel, i);
+    EXPECT_EQ(copy_arcs[i].ilabel, i);
+  }
+  for (int i = 30; i < 35; ++i) {
+    EXPECT_EQ(orig_arcs[i].ilabel, i);
+    EXPECT_EQ(copy_arcs[i].ilabel, i + 100);
+  }
+}
+
+TEST(ArcArenaTest, ZeroBlockSizePushArc) {
+  ArcArena<StdArc> arena(/*block_size=*/0);
+  PushTestArcs(5, &arena);
+  const StdArc* arcs = arena.GetArcs();
+  for (int i = 0; i < 5; ++i) {
+    EXPECT_EQ(arcs[i].ilabel, i);
   }
 }
 
@@ -167,6 +216,25 @@ TEST(ArcArenaStateStoreTest, UseInExpanderFst) {
   EXPECT_EQ(uncached.NumArcs(0), 1);
   EXPECT_EQ(cached.NumArcs(0), 2);
 }
+
+#if defined(GTEST_HAS_DEATH_TEST) &&                  \
+    (!defined(NDEBUG) || ABSL_OPTION_HARDENED == 1 || \
+     ABSL_OPTION_HARDENED == 2)
+TEST(ArcArenaStateStoreDeathTest, GetArcOutOfBounds) {
+  ArcArenaStateStore<StdArc> store;
+  TestExpand expander;
+  const ArcArenaStateStore<StdArc>::State* state =
+      store.FindOrExpand(expander, 0);
+  ASSERT_EQ(state->NumArcs(), 2);
+  EXPECT_DEATH((void)state->GetArc(2), "");
+}
+
+TEST(ArcArenaDeathTest, ReserveArcsOverflow) {
+  ArcArena<StdArc> arena(/*block_size=*/16);
+  PushTestArcs(1, &arena);
+  EXPECT_DEATH(arena.ReserveArcs(std::numeric_limits<size_t>::max()), "");
+}
+#endif
 
 }  // namespace
 }  // namespace fst

@@ -26,6 +26,8 @@
 
 #include "openfst/compat/file_path.h"
 #include "gtest/gtest.h"
+#include "absl/base/options.h"
+#include "absl/types/span.h"
 #include "openfst/lib/arc-map.h"
 #include "openfst/lib/arc.h"
 #include "openfst/lib/float-weight.h"
@@ -107,6 +109,125 @@ TEST_F(AccumulatorTest, FastLogAccumulatorTest) {
 
   TestAccumulator(*fst_, &copy_accum, &copy_ref_accum);
 }
+
+TEST_F(AccumulatorTest, FastLogAccumulatorDataSpans) {
+  FastLogAccumulator<Arc> accum;
+  accum.Init(*fst_);
+  std::shared_ptr<FastLogAccumulatorData> data = accum.GetData();
+  ASSERT_NE(data, nullptr);
+  EXPECT_FALSE(data->Weights().empty());
+  EXPECT_FALSE(data->WeightPositions().empty());
+  for (const int pos : data->WeightPositions()) {
+    EXPECT_GE(pos, -1);
+    if (pos >= 0) {
+      EXPECT_LT(static_cast<size_t>(pos), data->Weights().size());
+    }
+  }
+  // States past WeightPositions().size() are valid and fall back cleanly.
+  const StateId high_state =
+      static_cast<StateId>(data->WeightPositions().size());
+  accum.SetState(high_state);
+}
+
+#if defined(GTEST_HAS_DEATH_TEST) &&                  \
+    (!defined(NDEBUG) || ABSL_OPTION_HARDENED == 1 || \
+     ABSL_OPTION_HARDENED == 2)
+class CorruptFastLogAccumulatorData : public FastLogAccumulatorData {
+ public:
+  CorruptFastLogAccumulatorData(std::vector<double> weights,
+                                std::vector<int> positions)
+      : FastLogAccumulatorData(/*arc_limit=*/20, /*arc_period=*/10),
+        weights_(std::move(weights)),
+        positions_(std::move(positions)) {
+    Init(weights_, positions_);
+  }
+
+  bool IsMutable() const override { return false; }
+
+  void SetData(std::vector<double>* weights,
+               std::vector<int>* weight_positions) override {}
+
+ private:
+  std::vector<double> weights_;
+  std::vector<int> positions_;
+};
+
+using AccumulatorDeathTest = AccumulatorTest;
+
+TEST_F(AccumulatorDeathTest, FastLogAccumulatorSetStateRejectsNegativeState) {
+  FastLogAccumulator<Arc> accum;
+  accum.Init(*fst_);
+  EXPECT_DEATH(accum.SetState(kNoStateId), "");
+  EXPECT_DEATH(accum.SetState(-1'073'741'822), "");
+}
+
+TEST_F(AccumulatorDeathTest, FastLogAccumulatorSetStateRejectsCorruptPosition) {
+  auto oob_pos_data = std::make_shared<CorruptFastLogAccumulatorData>(
+      std::vector<double>{1.0}, std::vector<int>{1});
+  FastLogAccumulator<Arc> oob_accum(oob_pos_data);
+  EXPECT_DEATH(oob_accum.SetState(0), "");
+
+  auto neg_pos_data = std::make_shared<CorruptFastLogAccumulatorData>(
+      std::vector<double>{1.0}, std::vector<int>{-2});
+  FastLogAccumulator<Arc> neg_accum(neg_pos_data);
+  EXPECT_DEATH(neg_accum.SetState(0), "");
+}
+
+TEST_F(AccumulatorDeathTest, FastLogAccumulatorSumRejectsOutOfBoundsIndex) {
+  auto short_data = std::make_shared<CorruptFastLogAccumulatorData>(
+      std::vector<double>{1.0}, std::vector<int>{0});
+  FastLogAccumulator<Arc> accum(short_data);
+  accum.SetState(0);
+  ArcIterator<VectorFst<Arc>> aiter(*fst_, fst_->Start());
+  // arc_period=10, begin=0, end=10 -> index_begin=0, index_end=1 (>= size 1).
+  EXPECT_DEATH((void)accum.Sum(Weight::Zero(), &aiter, 0, 10), "");
+}
+
+TEST_F(AccumulatorDeathTest, CacheLogAccumulatorRejectsInvalidStateAndBounds) {
+  // Use arc_limit=0 so caching is active on the start state.
+  CacheLogAccumulator<Arc> accum(/*arc_limit=*/0);
+  accum.Init(*fst_);
+  EXPECT_DEATH(accum.SetState(kNoStateId), "");
+
+  const StateId s = fst_->Start();
+  const size_t narcs = fst_->NumArcs(s);
+  accum.SetState(s);
+  ArcIterator<VectorFst<Arc>> aiter(*fst_, s);
+
+  EXPECT_DEATH((void)accum.Sum(Weight::Zero(), &aiter, -1, 0), "");
+  EXPECT_DEATH((void)accum.Sum(Weight::Zero(), &aiter, 1, 0), "");
+  EXPECT_DEATH((void)accum.Sum(Weight::Zero(), &aiter, 0, -1), "");
+  EXPECT_DEATH((void)accum.Sum(Weight::Zero(), &aiter, 0,
+                               static_cast<ssize_t>(narcs + 1)),
+               "");
+
+  // LowerBound at pos == narcs (Done) is valid, while pos > narcs traps.
+  aiter.Seek(narcs);
+  EXPECT_EQ(accum.LowerBound(Weight::One(), &aiter), narcs);
+  aiter.Seek(narcs + 1);
+  EXPECT_DEATH((void)accum.LowerBound(Weight::One(), &aiter), "");
+
+  // Uncached path (cache disabled / arc_limit > narcs) also rejects end > narcs
+  // and works safely before SetState (weights_ initialized to nullptr).
+  CacheLogAccumulator<Arc> uncached(static_cast<ssize_t>(narcs + 1));
+  uncached.Init(*fst_);
+  aiter.Reset();
+  EXPECT_EQ(uncached.Sum(Weight::Zero(), &aiter, 0, 0), Weight::Zero());
+  uncached.SetState(s);
+  EXPECT_DEATH((void)uncached.Sum(Weight::Zero(), &aiter, 0,
+                                  static_cast<ssize_t>(narcs + 1)),
+               "");
+
+  // Negative arc_limit caches all states rather than wrapping to SIZE_MAX.
+  CacheLogAccumulator<Arc> neg_limit(/*arc_limit=*/-1);
+  neg_limit.Init(*fst_);
+  neg_limit.SetState(s);
+  aiter.Reset();
+  EXPECT_DEATH((void)neg_limit.Sum(Weight::Zero(), &aiter, 0,
+                                   static_cast<ssize_t>(narcs + 1)),
+               "");
+}
+#endif
 
 class ImmutableFastLogAccumulatorData : public FastLogAccumulatorData {
  public:

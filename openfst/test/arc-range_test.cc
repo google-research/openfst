@@ -15,12 +15,16 @@
 #include "openfst/lib/arc-range.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <iterator>
+#include <limits>
 #include <type_traits>
 #include <typeinfo>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "absl/base/options.h"
 #include "benchmark/benchmark.h"
 #include "openfst/lib/arc.h"
 #include "openfst/lib/arcsort.h"
@@ -201,6 +205,7 @@ TEST(ArcRangeSelectorTest, StdFst) {
       (std::is_same<decltype(iter), internal::ArcRangeIterator<
                                         fst::ArcIterator<StdFst>>>::value))
       << typeid(iter).name();
+  static_assert(std::is_same_v<decltype(iter.position()), std::ptrdiff_t>);
 }
 
 TEST(ArcRangeSelectorTest, VectorFst) {
@@ -218,6 +223,98 @@ TEST(GetArcsTest, CacheArcIterator) {
       std::is_same<ArcRange<fst::RelabelFst<StdArc>>, decltype(range)>::value));
   EXPECT_TRUE((std::is_same<decltype(range.begin()), const StdArc*>::value));
 }
+
+TEST(GetArcsTest, CacheArcIteratorReleasesRefCount) {
+  StdVectorFst fst =
+      CreateFstFromTuples({{0, 0, 1, 1, 0.0}}, {{0, StdArc::Weight::One()}});
+  fst::RelabelFst<StdArc> relabel(fst, {}, {});
+  int* ref_count = nullptr;
+  {
+    ArcIteratorData<StdArc> data;
+    relabel.InitArcIterator(0, &data);
+    ref_count = data.ref_count;
+    ASSERT_NE(ref_count, nullptr);
+    EXPECT_EQ(*ref_count, 1);
+    --(*ref_count);
+  }
+  EXPECT_EQ(*ref_count, 0);
+  {
+    auto range = GetArcs(relabel, 0);
+    EXPECT_EQ(*ref_count, 1);
+    auto copy = range;
+    EXPECT_EQ(*ref_count, 2);
+    auto moved = std::move(copy);
+    EXPECT_EQ(copy.begin(), copy.end());
+    EXPECT_EQ(*ref_count, 2);
+    moved = range;
+    EXPECT_EQ(*ref_count, 2);
+    auto moved2 = GetArcs(relabel, 0);
+    EXPECT_EQ(*ref_count, 3);
+    moved2 = std::move(moved);
+    EXPECT_EQ(moved.begin(), moved.end());
+    EXPECT_EQ(*ref_count, 2);
+  }
+  EXPECT_EQ(*ref_count, 0);
+}
+
+#if defined(GTEST_HAS_DEATH_TEST) &&                  \
+    (!defined(NDEBUG) || ABSL_OPTION_HARDENED == 1 || \
+     ABSL_OPTION_HARDENED == 2)
+TEST(ArcIteratorDeathTest, OutOfBoundsValue) {
+  const StdVectorFst fst =
+      CreateFstFromTuples({{0, 0, 1, 1, 0.0}}, {{0, StdArc::Weight::One()}});
+  const StdFst& base_fst = fst;
+
+  EXPECT_DEATH(
+      {
+        ArcIterator<StdVectorFst> aiter(fst, 0);
+        aiter.Next();
+        (void)aiter.Value();
+      },
+      "");
+  EXPECT_DEATH(
+      {
+        ArcIterator<StdFst> aiter(base_fst, 0);
+        aiter.Seek(5);
+        (void)aiter.Value();
+      },
+      "");
+  EXPECT_DEATH(
+      {
+        auto range = GetArcs(base_fst, 0);
+        auto it = range.begin() - 1;
+        (void)*it;
+      },
+      "");
+  EXPECT_DEATH(
+      {
+        auto range = GetArcs(base_fst, 0);
+        auto it = range.begin() - 1;
+        (void)it->ilabel;
+      },
+      "");
+  EXPECT_DEATH(
+      {
+        auto range = GetArcs(base_fst, 0);
+        (void)range.begin()[-1];
+      },
+      "");
+  EXPECT_DEATH(
+      {
+        auto range = GetArcs(base_fst, 0);
+        auto it = range.begin() + 1;
+        (void)it[std::numeric_limits<std::ptrdiff_t>::max()];
+      },
+      "");
+  EXPECT_DEATH(
+      {
+        auto range = GetArcs(base_fst, 0);
+        auto it = range.begin() - 1;
+        (void)it[std::numeric_limits<std::ptrdiff_t>::min()];
+      },
+      "");
+}
+#endif
 
 TEST(GetArcsTest, ArcSortFst) {
   using Compare = ILabelCompare<StdArc>;
