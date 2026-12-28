@@ -25,6 +25,7 @@
 #include <new>
 
 #include "absl/base/nullability.h"
+#include "absl/types/span.h"
 
 #ifdef _WIN32
 #include <io.h>         // for _get_osfhandle, _open
@@ -114,18 +115,18 @@ MappedFile* absl_nullable MappedFile::Map(std::istream& istrm, bool memorymap,
   }
   // Reads the file into the buffer in chunks not larger than kMaxReadChunk.
   std::unique_ptr<MappedFile> mf(Allocate(size));
-  auto* buffer = static_cast<char*>(mf->mutable_data());
-  while (size > 0) {
-    const auto next_size = std::min(size, kMaxReadChunk);
+  absl::Span<std::byte> remaining = mf->mutable_bytes();
+  while (!remaining.empty()) {
+    const size_t next_size = std::min(remaining.size(), kMaxReadChunk);
     const auto current_pos = istrm.tellg();
-    if (!istrm.read(buffer, next_size)) {
+    if (!istrm.read(reinterpret_cast<char*>(remaining.data()), next_size)) {
       LOG(ERROR) << "Failed to read " << next_size << " bytes at offset "
                  << current_pos << "from \"" << source << "\"";
       return nullptr;
     }
-    size -= next_size;
-    buffer += next_size;
-    VLOG(2) << "Read " << next_size << " bytes. " << size << " remaining";
+    remaining.remove_prefix(next_size);
+    VLOG(2) << "Read " << next_size << " bytes. " << remaining.size()
+            << " remaining";
   }
   return mf.release();
 }
