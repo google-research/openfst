@@ -92,7 +92,7 @@ class ArcArena {
   ArcArena& operator=(ArcArena&&) = default;
 
   void ReserveArcs(size_t n) {
-    if (next_ + n < end_) return;
+    if (static_cast<size_t>(end_ - next_) > n) return;
     NewBlock(n);
   }
 
@@ -192,28 +192,26 @@ class ArcArenaStateStore {
 
     size_t NumOutputEpsilons() const { return noepsilons_; }
 
-    size_t NumArcs() const { return narcs_; }
+    size_t NumArcs() const { return arcs_.size(); }
 
     const Arc& GetArc(size_t n) const { return arcs_[n]; }
 
-    const Arc* Arcs() const { return arcs_; }
+    const Arc* Arcs() const { return arcs_.data(); }
 
     int* MutableRefCount() const { return nullptr; }
 
    private:
-    State(Weight final_weight, int32_t niepsilons, int32_t noepsilons,
-          int32_t narcs, const Arc* arcs)
+    State(Weight final_weight, size_t niepsilons, size_t noepsilons,
+          absl::Span<const Arc> arcs)
         : final_weight_(std::move(final_weight)),
           niepsilons_(niepsilons),
           noepsilons_(noepsilons),
-          narcs_(narcs),
           arcs_(arcs) {}
 
     Weight final_weight_;
     size_t niepsilons_;
     size_t noepsilons_;
-    size_t narcs_;
-    const Arc* arcs_;
+    absl::Span<const Arc> arcs_;
 
     friend class ArcArenaStateStore<Arc>;
   };
@@ -225,16 +223,16 @@ class ArcArenaStateStore {
     // Needs a new state.
     StateBuilder builder(&arena_);
     expander.Expand(state_id, &builder);
-    const auto arcs = arena_.GetArcs();
-    size_t narcs = builder.narcs_;
+    const absl::Span<const Arc> arcs =
+        absl::MakeConstSpan(arena_.GetArcs(), builder.narcs_);
     size_t niepsilons = 0;
     size_t noepsilons = 0;
-    for (const auto& arc : absl::MakeSpan(arcs, narcs)) {
+    for (const auto& arc : arcs) {
       if (arc.ilabel == 0) ++niepsilons;
       if (arc.olabel == 0) ++noepsilons;
     }
     states_.emplace_back(
-        State(builder.final_weight_, niepsilons, noepsilons, narcs, arcs));
+        State(builder.final_weight_, niepsilons, noepsilons, arcs));
     // Places it in the cache.
     auto state = &states_.back();
     it->second = state;

@@ -36,7 +36,10 @@
 #include <iterator>
 #include <memory>
 #include <type_traits>
+#include <utility>
 
+#include "absl/base/macros.h"
+#include "absl/types/span.h"
 #include "openfst/lib/cache.h"
 #include "openfst/lib/fst-decl.h"
 #include "openfst/lib/fst.h"
@@ -178,16 +181,49 @@ class ArcPointerRange {
                   uint32_t flags = 0 /* unused */) {
     ArcIteratorData<Arc> data;
     fst.InitArcIterator(state, &data);
-    begin_ = data.arcs;
-    end_ = data.arcs + data.narcs;
+    ABSL_HARDENING_ASSERT(data.base == nullptr);
+    arcs_ = absl::MakeConstSpan(data.arcs, data.narcs);
+    ref_count_ = data.ref_count;
   }
 
-  Iterator begin() const { return begin_; }
-  Iterator end() const { return end_; }
+  ArcPointerRange(const ArcPointerRange& other)
+      : arcs_(other.arcs_), ref_count_(other.ref_count_) {
+    if (ref_count_ != nullptr) ++(*ref_count_);
+  }
+
+  ArcPointerRange& operator=(const ArcPointerRange& other) {
+    if (this != &other) {
+      if (ref_count_ != nullptr) --(*ref_count_);
+      arcs_ = other.arcs_;
+      ref_count_ = other.ref_count_;
+      if (ref_count_ != nullptr) ++(*ref_count_);
+    }
+    return *this;
+  }
+
+  ArcPointerRange(ArcPointerRange&& other) noexcept
+      : arcs_(std::exchange(other.arcs_, {})),
+        ref_count_(std::exchange(other.ref_count_, nullptr)) {}
+
+  ArcPointerRange& operator=(ArcPointerRange&& other) noexcept {
+    if (this != &other) {
+      if (ref_count_ != nullptr) --(*ref_count_);
+      arcs_ = std::exchange(other.arcs_, {});
+      ref_count_ = std::exchange(other.ref_count_, nullptr);
+    }
+    return *this;
+  }
+
+  ~ArcPointerRange() {
+    if (ref_count_ != nullptr) --(*ref_count_);
+  }
+
+  Iterator begin() const { return arcs_.begin(); }
+  Iterator end() const { return arcs_.end(); }
 
  private:
-  Iterator begin_;
-  Iterator end_;
+  absl::Span<const Arc> arcs_;
+  int* ref_count_ = nullptr;
 };
 
 // ArcRange using ArcRangeIterator. Used for default ArcRange specializations.
