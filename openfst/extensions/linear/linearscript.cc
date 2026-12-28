@@ -24,10 +24,12 @@
 #include <string>
 #include <vector>
 
+#include "absl/base/macros.h"
 #include "absl/flags/flag.h"
 #include "absl/log/log.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/string_view.h"
+#include "absl/types/span.h"
 #include "openfst/lib/file-util.h"
 #include "openfst/script/script-impl.h"
 
@@ -63,13 +65,12 @@ bool ValidateEmptySymbol() {
 void LinearCompile(const std::string& arc_type,
                    const std::string& epsilon_symbol,
                    const std::string& unknown_symbol, const std::string& vocab,
-                   char** models, int models_len, const std::string& out,
+                   absl::Span<const char* const> models, const std::string& out,
                    const std::string& save_isymbols,
                    const std::string& save_fsymbols,
                    const std::string& save_osymbols) {
-  LinearCompileArgs args(epsilon_symbol, unknown_symbol, vocab, models,
-                         models_len, out, save_isymbols, save_fsymbols,
-                         save_osymbols);
+  LinearCompileArgs args(epsilon_symbol, unknown_symbol, vocab, models, out,
+                         save_isymbols, save_fsymbols, save_osymbols);
   Apply<Operation<LinearCompileArgs>>("LinearCompileTpl", arc_type, &args);
 }
 
@@ -79,11 +80,12 @@ void SplitByWhitespace(absl::string_view str, std::vector<std::string>* out) {
   *out = absl::StrSplit(str, absl::ByAsciiWhitespace(), absl::SkipEmpty());
 }
 
-int ScanNumClasses(char** models, int models_len) {
+int ScanNumClasses(absl::Span<const char* const> models) {
   std::set<std::string, std::less<>> preds;
-  for (int i = 0; i < models_len; ++i) {
-    file::FileInStream in(models[i]);
-    if (!in) LOG(FATAL) << "Failed to open " << models[i];  // Crash OK.
+  for (const char* model : models) {
+    ABSL_HARDENING_ASSERT(model != nullptr);
+    file::FileInStream in(model);
+    if (!in) LOG(FATAL) << "Failed to open " << model;  // Crash OK.
     std::string line;
     std::getline(in, line);
     size_t num_line = 1;
@@ -93,7 +95,7 @@ int ScanNumClasses(char** models, int models_len) {
       SplitByWhitespace(line, &fields);
       if (fields.size() != 3) {
         LOG(FATAL)  // Crash OK.
-            << "Wrong number of fields in source " << models[i] << ", line "
+            << "Wrong number of fields in source " << model << ", line "
             << num_line;
       }
       preds.insert(fields[1]);

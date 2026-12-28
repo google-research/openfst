@@ -34,6 +34,7 @@
 #include "absl/container/flat_hash_set.h"
 #include "absl/hash/hash.h"
 #include "absl/log/check.h"
+#include "absl/types/span.h"
 #include "openfst/extensions/pdt/collection.h"
 #include "openfst/lib/fst.h"
 #include "openfst/lib/util.h"
@@ -71,26 +72,26 @@ struct ParenState {
   };
 };
 
-// Creates an FST-style const iterator from range of contiguous values
-// in memory.
+// Creates an FST-style const iterator from a contiguous range of values
+// in memory. The backing storage must outlive the `SpanIterator`.
 template <class V>
 class SpanIterator {
  public:
   using ValueType = const V;
 
   SpanIterator() = default;
-  explicit SpanIterator(ValueType* begin, ValueType* end)
-      : begin_(begin), end_(end), it_(begin) {}
+  explicit SpanIterator(absl::Span<const V> span) : span_(span) {}
 
-  bool Done() const { return it_ == end_; }
-  ValueType Value() const { return *it_; }
-  void Next() { ++it_; }
-  void Reset() { it_ = begin_; }
+  bool Done() const { return pos_ >= span_.size(); }
+  ValueType Value() const { return span_[pos_]; }
+  void Next() {
+    if (!Done()) ++pos_;
+  }
+  void Reset() { pos_ = 0; }
 
  private:
-  ValueType* const begin_ = nullptr;
-  ValueType* const end_ = nullptr;
-  ValueType* it_ = nullptr;
+  absl::Span<const V> span_;
+  size_t pos_ = 0;
 };
 
 // PdtParenReachable: Provides various parenthesis reachability information.
@@ -160,12 +161,8 @@ class PdtParenReachable {
   ParenIterator FindParens(StateId s) const {
     const auto parens = paren_multimap_.find(s);
     if (parens != paren_multimap_.end()) {
-      // Cannot dereference iterators if the vector is empty, but that never
-      // happens. ComputeStateSet always adds something to the vector,
-      // and never leaves an empty vector.
       DCHECK(!parens->second.empty());
-      return ParenIterator(parens->second.data(),
-                           parens->second.data() + parens->second.size());
+      return ParenIterator(parens->second);
     } else {
       return ParenIterator();
     }
@@ -191,13 +188,8 @@ class PdtParenReachable {
     const State paren_state(paren_id, s);
     const auto paren_arcs = paren_arc_multimap_.find(paren_state);
     if (paren_arcs != paren_arc_multimap_.end()) {
-      // Cannot dereference iterators if the vector is empty, but that never
-      // happens. ComputeStateSet always adds something to the vector,
-      // and never leaves an empty vector.
       DCHECK(!paren_arcs->second.empty());
-      return ParenArcIterator(
-          paren_arcs->second.data(),
-          paren_arcs->second.data() + paren_arcs->second.size());
+      return ParenArcIterator(paren_arcs->second);
     } else {
       return ParenArcIterator();
     }
