@@ -29,6 +29,7 @@
 #include <iostream>
 #include <istream>
 #include <iterator>
+#include <limits>
 #include <list>
 #include <map>
 #include <optional>
@@ -44,6 +45,7 @@
 #include <vector>
 
 #include "absl/base/log_severity.h"
+#include "absl/base/macros.h"
 #include "absl/base/nullability.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/flags/declare.h"
@@ -103,10 +105,29 @@ inline std::istream& ReadType(std::istream& strm, T* t) {
 
 // Numeric (boolean, integral, floating-point) or enum case only.
 template <class T>
+inline std::istream& ReadType(std::istream& strm, absl::Span<T> s) {
+  static_assert(!std::is_const_v<T>, "Cannot read into a span of const type.");
+  static_assert(internal::IsScalarIOTypeV<T>,
+                "Type not supported for batch read.");
+  if (s.empty()) return strm;
+  ABSL_HARDENING_ASSERT(s.data() != nullptr);
+  if (s.size() >
+      static_cast<size_t>(std::numeric_limits<std::streamsize>::max()) /
+          sizeof(T)) {
+    strm.setstate(std::ios::failbit);
+    return strm;
+  }
+  return strm.read(reinterpret_cast<char*>(s.data()),
+                   static_cast<std::streamsize>(sizeof(T) * s.size()));
+}
+
+// Numeric (boolean, integral, floating-point) or enum case only.
+template <class T>
 inline std::istream& ReadType(std::istream& strm, size_t n, T* t) {
   static_assert(internal::IsScalarIOTypeV<T>,
                 "Type not supported for batch read.");
-  return strm.read(reinterpret_cast<char*>(t), sizeof(T) * n);
+  ABSL_HARDENING_ASSERT(n == 0 || t != nullptr);
+  return ReadType(strm, absl::MakeSpan(t, n));
 }
 
 namespace internal {
@@ -130,7 +151,7 @@ inline std::istream& ReadContiguousType(std::istream& strm, C* c) {
   for (size_t offset = 0; offset < count;) {
     const size_t chunk = std::min(count - offset, kMaxChunk);
     c->resize(offset + chunk);
-    if (!ReadType(strm, chunk, c->data() + offset)) {
+    if (!ReadType(strm, absl::MakeSpan(c->data() + offset, chunk))) {
       c->clear();
       break;
     }
@@ -220,7 +241,7 @@ inline std::istream& ReadVectorType(std::istream& strm, std::vector<T, A>* c) {
 template <class T, size_t N>
 std::istream& ReadType(std::istream& strm, std::array<T, N>* c) {
   if constexpr (internal::IsScalarIOTypeV<T>) {
-    ReadType(strm, c->size(), c->data());
+    ReadType(strm, absl::MakeSpan(*c));
   } else {
     for (auto& v : *c) {
       if (!strm) break;
@@ -284,10 +305,28 @@ inline std::ostream& WriteType(std::ostream& strm, const T t) {
 
 // Numeric (boolean, integral, floating-point) or enum case only.
 template <class T>
+inline std::ostream& WriteType(std::ostream& strm, absl::Span<T> s) {
+  static_assert(internal::IsScalarIOTypeV<T>,
+                "Type not supported for batch write.");
+  if (s.empty()) return strm;
+  ABSL_HARDENING_ASSERT(s.data() != nullptr);
+  if (s.size() >
+      static_cast<size_t>(std::numeric_limits<std::streamsize>::max()) /
+          sizeof(T)) {
+    strm.setstate(std::ios::failbit);
+    return strm;
+  }
+  return strm.write(reinterpret_cast<const char*>(s.data()),
+                    static_cast<std::streamsize>(sizeof(T) * s.size()));
+}
+
+// Numeric (boolean, integral, floating-point) or enum case only.
+template <class T>
 inline std::ostream& WriteType(std::ostream& strm, size_t n, const T* t) {
   static_assert(internal::IsScalarIOTypeV<T>,
                 "Type not supported for batch write.");
-  return strm.write(reinterpret_cast<const char*>(t), sizeof(T) * n);
+  ABSL_HARDENING_ASSERT(n == 0 || t != nullptr);
+  return WriteType(strm, absl::MakeConstSpan(t, n));
 }
 
 inline std::ostream& WriteType(std::ostream& strm, absl::string_view s) {
@@ -443,26 +482,29 @@ class SpanInStreamBuffer : public std::streambuf {
   pos_type seekoff(off_type off, std::ios_base::seekdir dir,
                    std::ios_base::openmode which = std::ios_base::in) override {
     if (!(which & std::ios_base::in)) return pos_type(off_type(-1));
-    if (eback() == nullptr) {
-      return (off == 0) ? pos_type(0) : pos_type(off_type(-1));
-    }
-    char* target = nullptr;
+    const off_type len = egptr() - eback();
+    off_type base = 0;
     switch (dir) {
       case std::ios_base::beg:
-        target = eback() + off;
+        base = 0;
         break;
       case std::ios_base::cur:
-        target = gptr() + off;
+        base = gptr() - eback();
         break;
       case std::ios_base::end:
-        target = egptr() + off;
+        base = len;
         break;
       default:
         return pos_type(off_type(-1));
     }
-    if (target < eback() || target > egptr()) return pos_type(off_type(-1));
-    setg(eback(), target, egptr());
-    return pos_type(gptr() - eback());
+    // Check `0 <= base + off <= len` without signed overflow or out-of-bounds
+    // pointer arithmetic.
+    if (off < -base || off > len - base) return pos_type(off_type(-1));
+    const off_type pos = base + off;
+    if (eback() != nullptr) {
+      setg(eback(), eback() + pos, egptr());
+    }
+    return pos_type(pos);
   }
 
   pos_type seekpos(pos_type pos,
@@ -472,8 +514,18 @@ class SpanInStreamBuffer : public std::streambuf {
 
  private:
   void Init(const char* data, size_t size) {
+    ABSL_HARDENING_ASSERT(size == 0 || data != nullptr);
+    ABSL_HARDENING_ASSERT(
+        size <=
+        static_cast<size_t>(std::numeric_limits<std::streamsize>::max()));
+    if (data == nullptr ||
+        size >
+            static_cast<size_t>(std::numeric_limits<std::streamsize>::max())) {
+      setg(nullptr, nullptr, nullptr);
+      return;
+    }
     char* begin = const_cast<char*>(data);
-    char* end = (begin != nullptr) ? begin + size : nullptr;
+    char* end = begin + size;
     setg(begin, begin, end);
   }
 };

@@ -26,9 +26,11 @@
 
 #include "openfst/compat/file_path.h"
 #include "gtest/gtest.h"
+#include "absl/base/config.h"
 #include "absl/flags/flag.h"
 #include "absl/flags/reflection.h"
 #include "absl/strings/string_view.h"
+#include "absl/types/span.h"
 #include "openfst/lib/arc.h"
 #include "openfst/lib/util.h"
 #include "openfst/lib/vector-fst.h"
@@ -176,6 +178,43 @@ TEST(PdtBalanceDataTest, ClearResetsAllState) {
   iter2.Next();
   EXPECT_TRUE(iter2.Done());
 }
+
+TEST(SpanIteratorTest, EmptyAndIterationAndReset) {
+  SpanIterator<int> empty;
+  EXPECT_TRUE(empty.Done());
+
+  const std::vector<int> values = {10, 20, 30};
+  SpanIterator<int> iter(values);
+  ASSERT_FALSE(iter.Done());
+  EXPECT_EQ(iter.Value(), 10);
+  iter.Next();
+  ASSERT_FALSE(iter.Done());
+  EXPECT_EQ(iter.Value(), 20);
+  iter.Next();
+  ASSERT_FALSE(iter.Done());
+  EXPECT_EQ(iter.Value(), 30);
+  iter.Next();
+  EXPECT_TRUE(iter.Done());
+
+  iter.Reset();
+  ASSERT_FALSE(iter.Done());
+  EXPECT_EQ(iter.Value(), 10);
+}
+
+#if defined(GTEST_HAS_DEATH_TEST) &&                  \
+    (!defined(NDEBUG) || ABSL_OPTION_HARDENED == 1 || \
+     ABSL_OPTION_HARDENED == 2)
+TEST(SpanIteratorDeathTest, ValueWhenDoneAborts) {
+  SpanIterator<int> empty;
+  EXPECT_DEATH((void)empty.Value(), "");
+
+  const std::vector<int> values = {1};
+  SpanIterator<int> iter(values);
+  iter.Next();
+  ASSERT_TRUE(iter.Done());
+  EXPECT_DEATH((void)iter.Value(), "");
+}
+#endif
 
 }  // namespace
 }  // namespace internal
