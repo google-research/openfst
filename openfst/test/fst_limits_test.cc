@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "absl/base/options.h"
 #include "absl/flags/flag.h"
 #include "absl/flags/reflection.h"
 #include "absl/types/span.h"
@@ -231,6 +232,79 @@ TEST(CompactLimitsTest, SmallUnsignedVariableSizeOverflowTest) {
   EXPECT_TRUE(store_from_iters.Error());
 }
 
+#if defined(GTEST_HAS_DEATH_TEST) &&                  \
+    (!defined(NDEBUG) || ABSL_OPTION_HARDENED == 1 || \
+     ABSL_OPTION_HARDENED == 2)
+TEST(CompactLimitsDeathTest, OutOfBoundsStateAndArcAccess) {
+  VectorFst<StdArc> vfst;
+  vfst.AddState();
+  vfst.AddState();
+  vfst.SetStart(0);
+  vfst.AddArc(0, StdArc(1, 1, StdArc::Weight::One(), 1));
+  vfst.SetFinal(1, StdArc::Weight::One());
+
+  // Variable out-degree CompactFst (also expand state 0 into the cache so
+  // negative state checks cannot silently read cached slots).
+  const CompactAcceptorFst<StdArc> var_fst(vfst);
+  {
+    ArcIteratorData<StdArc> data;
+    var_fst.InitArcIterator(0, &data);
+    if (data.ref_count != nullptr) --(*data.ref_count);
+  }
+  for (const StdArc::StateId bad_s : {kNoStateId, -100, var_fst.NumStates()}) {
+    EXPECT_DEATH((void)var_fst.Final(bad_s), "");
+    EXPECT_DEATH((void)var_fst.NumArcs(bad_s), "");
+    EXPECT_DEATH((void)var_fst.NumInputEpsilons(bad_s), "");
+    EXPECT_DEATH((void)var_fst.NumOutputEpsilons(bad_s), "");
+    EXPECT_DEATH((void)ArcIterator<CompactAcceptorFst<StdArc>>(var_fst, bad_s),
+                 "");
+    EXPECT_DEATH(
+        {
+          ArcIteratorData<StdArc> data;
+          var_fst.InitArcIterator(bad_s, &data);
+        },
+        "");
+  }
+  EXPECT_DEATH(
+      {
+        ArcIterator<CompactAcceptorFst<StdArc>> aiter(var_fst, 0);
+        aiter.Next();
+        (void)aiter.Value();
+      },
+      "");
+  EXPECT_DEATH(
+      {
+        ArcIterator<CompactAcceptorFst<StdArc>> aiter(var_fst, 1);
+        (void)aiter.Value();
+      },
+      "");
+
+  // Fixed out-degree CompactFst (StringCompactor).
+  const CompactStringFst<StdArc> str_fst(vfst);
+  for (const StdArc::StateId bad_s : {kNoStateId, -100, str_fst.NumStates()}) {
+    EXPECT_DEATH((void)str_fst.Final(bad_s), "");
+    EXPECT_DEATH((void)str_fst.NumArcs(bad_s), "");
+    EXPECT_DEATH((void)str_fst.NumInputEpsilons(bad_s), "");
+    EXPECT_DEATH((void)str_fst.NumOutputEpsilons(bad_s), "");
+    EXPECT_DEATH((void)ArcIterator<CompactStringFst<StdArc>>(str_fst, bad_s),
+                 "");
+    EXPECT_DEATH(
+        {
+          ArcIteratorData<StdArc> data;
+          str_fst.InitArcIterator(bad_s, &data);
+        },
+        "");
+  }
+  EXPECT_DEATH(
+      {
+        ArcIterator<CompactStringFst<StdArc>> aiter(str_fst, 0);
+        aiter.Seek(5);
+        (void)aiter.Value();
+      },
+      "");
+}
+#endif
+
 // ConstFst limits tests.
 
 using StdConstFstImpl = internal::ConstFstImpl<StdArc, uint32_t>;
@@ -331,6 +405,65 @@ TEST(ConstLimitsTest, StartStateOutOfRangeTest) {
     EXPECT_EQ(StdConstFstImpl::Read(iss, opts), nullptr);
   }
 }
+
+#if defined(GTEST_HAS_DEATH_TEST) &&                  \
+    (!defined(NDEBUG) || ABSL_OPTION_HARDENED == 1 || \
+     ABSL_OPTION_HARDENED == 2)
+TEST(ConstLimitsDeathTest, OutOfBoundsStateAccess) {
+  VectorFst<StdArc> vfst;
+  vfst.AddState();
+  vfst.AddState();
+  vfst.SetStart(0);
+  vfst.AddArc(0, StdArc(1, 1, StdArc::Weight::One(), 1));
+  vfst.SetFinal(1, StdArc::Weight::One());
+  const ConstFst<StdArc> cfst(vfst);
+
+  for (const StdArc::StateId bad_s : {kNoStateId, -100, cfst.NumStates()}) {
+    EXPECT_DEATH((void)cfst.Final(bad_s), "");
+    EXPECT_DEATH((void)cfst.NumArcs(bad_s), "");
+    EXPECT_DEATH((void)cfst.NumInputEpsilons(bad_s), "");
+    EXPECT_DEATH((void)cfst.NumOutputEpsilons(bad_s), "");
+    EXPECT_DEATH((void)ArcIterator<ConstFst<StdArc>>(cfst, bad_s), "");
+    EXPECT_DEATH(
+        {
+          ArcIteratorData<StdArc> data;
+          cfst.InitArcIterator(bad_s, &data);
+        },
+        "");
+  }
+}
+
+TEST(ConstLimitsDeathTest, ArcIteratorOutOfBoundsValue) {
+  VectorFst<StdArc> vfst;
+  vfst.AddState();
+  vfst.AddState();
+  vfst.SetStart(0);
+  vfst.AddArc(0, StdArc(1, 1, StdArc::Weight::One(), 1));
+  vfst.SetFinal(1, StdArc::Weight::One());
+  const ConstFst<StdArc> cfst(vfst);
+
+  EXPECT_DEATH(
+      {
+        ArcIterator<ConstFst<StdArc>> aiter(cfst, 1);
+        (void)aiter.Value();
+      },
+      "");
+  EXPECT_DEATH(
+      {
+        ArcIterator<ConstFst<StdArc>> aiter(cfst, 0);
+        aiter.Next();
+        (void)aiter.Value();
+      },
+      "");
+  EXPECT_DEATH(
+      {
+        ArcIterator<ConstFst<StdArc>> aiter(cfst, 0);
+        aiter.Seek(5);
+        (void)aiter.Value();
+      },
+      "");
+}
+#endif
 
 // VectorFst limits tests.
 
