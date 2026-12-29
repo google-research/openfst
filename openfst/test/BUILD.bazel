@@ -2401,9 +2401,11 @@ cc_test(
         "//openfst/compat:file_path",  # build_cleaner: keep
         "//openfst/lib:file-util",
         "//openfst/lib:util",
+        "@com_google_absl//absl/base:config",
         "@com_google_absl//absl/log:check",
         "@com_google_absl//absl/memory",
         "@com_google_absl//absl/strings",  # build_cleaner: keep
+        "@com_google_absl//absl/types:span",
         "@com_google_googletest//:gtest",
     ],
 )
