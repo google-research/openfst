@@ -21,9 +21,11 @@
 #include <fcntl.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <new>
 
+#include "absl/base/macros.h"
 #include "absl/base/nullability.h"
 #include "absl/types/span.h"
 
@@ -57,37 +59,80 @@ static constexpr DWORD DWORD_MAX = std::numeric_limits<DWORD>::max();
 MappedFile::MappedFile(const MemoryRegion& region) : region_(region) {}
 
 MappedFile::~MappedFile() {
-  if (region_.size != 0) {
-    if (region_.mmap) {
-      VLOG(2) << "munmap'ed " << region_.size << " bytes at " << region_.mmap;
+  switch (region_.ownership) {
+    case MemoryRegion::Ownership::kMapped:
+      VLOG(2) << "munmap'ed " << region_.mmap_size << " bytes at "
+              << region_.mmap;
 #ifdef _WIN32
       if (UnmapViewOfFile(region_.mmap) != 0) {
         LOG(ERROR) << "Failed to unmap region: " << GetLastError();
       }
       CloseHandle(region_.file_mapping);
 #else
-      if (munmap(region_.mmap, region_.size) != 0) {
+      if (munmap(region_.mmap, region_.mmap_size) != 0) {
         LOG(ERROR) << "Failed to unmap region: " << strerror(errno);
       }
 #endif
-    } else {
-      if (region_.data) {
+      break;
+    case MemoryRegion::Ownership::kAllocated:
+      if (region_.data != nullptr) {
         operator delete(region_.data, region_.size,
-                        std::align_val_t{region_.offset});
+                        std::align_val_t{region_.align});
       }
-    }
+      break;
+    case MemoryRegion::Ownership::kBorrowed:
+      break;
   }
 }
 
 MappedFile* absl_nullable MappedFile::Map(std::istream& istrm, bool memorymap,
                                           const std::string& source,
                                           size_t size) {
+  return MapRegion(istrm, memorymap, source, size, /*elem_size=*/1,
+                   kArchAlignment);
+}
+
+MappedFile* absl_nullable MappedFile::MapRegion(std::istream& istrm,
+                                                bool memorymap,
+                                                const std::string& source,
+                                                size_t count, size_t elem_size,
+                                                size_t align) {
+  if (elem_size == 0 ||
+      count > std::numeric_limits<size_t>::max() / elem_size) {
+    LOG(ERROR) << "MappedFile::Map: Byte size overflow for " << count
+               << " elements of size " << elem_size << " in \"" << source
+               << "\"";
+    return nullptr;
+  }
+  const size_t size = count * elem_size;
   const auto spos = istrm.tellg();
   VLOG(2) << "memorymap: " << (memorymap ? "true" : "false") << " source: \""
           << source << "\""
           << " size: " << size << " offset: " << spos;
-  if (memorymap && spos >= 0 && spos % kArchAlignment == 0) {
-    const size_t pos = static_cast<size_t>(spos);
+  if (size == 0) {
+    return Allocate(0, align);
+  }
+  // Bound `spos` to the range representable in both `size_t` and
+  // `std::streamoff` before casting, so offsets >= 4 GiB are not silently
+  // truncated on ILP32 platforms where `sizeof(size_t) <
+  // sizeof(std::streamoff)`.
+  auto fits_offset = [size](std::streamoff off) {
+    if (off < 0) return false;
+    if constexpr (sizeof(size_t) < sizeof(std::streamoff)) {
+      constexpr auto kMaxSizeT =
+          static_cast<std::streamoff>(std::numeric_limits<size_t>::max());
+      return off <= kMaxSizeT && static_cast<size_t>(off) <=
+                                     std::numeric_limits<size_t>::max() - size;
+    } else {
+      constexpr auto kMaxStreamOff =
+          static_cast<size_t>(std::numeric_limits<std::streamoff>::max());
+      return size <= kMaxStreamOff &&
+             static_cast<size_t>(off) <= kMaxStreamOff - size;
+    }
+  };
+  const std::streamoff off = spos;
+  if (memorymap && fits_offset(off) && static_cast<size_t>(off) % align == 0) {
+    const size_t pos = static_cast<size_t>(off);
 #ifdef _WIN32
     const int fd = _open(source.c_str(), _O_RDONLY);
 #else
@@ -96,11 +141,13 @@ MappedFile* absl_nullable MappedFile::Map(std::istream& istrm, bool memorymap,
     if (fd != -1) {
       std::unique_ptr<MappedFile> mmf(MapFromFileDescriptor(fd, pos, size));
       if (close(fd) == 0 && mmf != nullptr) {
-        istrm.seekg(pos + size, std::ios::beg);
-        if (istrm) {
-          VLOG(2) << "mmap'ed region of " << size << " at offset " << pos
-                  << " from " << source << " to addr " << mmf->region_.mmap;
-          return mmf.release();
+        if (reinterpret_cast<uintptr_t>(mmf->data()) % align == 0) {
+          istrm.seekg(static_cast<std::streamoff>(pos + size), std::ios::beg);
+          if (istrm) {
+            VLOG(2) << "mmap'ed region of " << size << " at offset " << pos
+                    << " from " << source << " to addr " << mmf->region_.mmap;
+            return mmf.release();
+          }
         }
       } else {
         LOG(WARNING) << "Mapping of file failed: " << strerror(errno);
@@ -114,7 +161,7 @@ MappedFile* absl_nullable MappedFile::Map(std::istream& istrm, bool memorymap,
               << " could not be honored, reading instead";
   }
   // Reads the file into the buffer in chunks not larger than kMaxReadChunk.
-  std::unique_ptr<MappedFile> mf(Allocate(size));
+  std::unique_ptr<MappedFile> mf(Allocate(size, align));
   absl::Span<char> remaining = mf->AsMutableSpan<char>();
   while (!remaining.empty()) {
     const size_t next_size = std::min(remaining.size(), kMaxReadChunk);
@@ -193,36 +240,58 @@ MappedFile* absl_nullable MappedFile::MapFromFileDescriptor(int fd, size_t pos,
   }
 #endif
   MemoryRegion region;
-  region.mmap = map;
-  region.size = upsize;
   region.data = static_cast<void*>(static_cast<char*>(map) + offset);
-  region.offset = offset;
+  region.size = size;
+  region.mmap = map;
+  region.mmap_size = upsize;
+  region.ownership = MemoryRegion::Ownership::kMapped;
 #ifdef _WIN32
   region.file_mapping = file_mapping;
 #endif  // _WIN32
   return new MappedFile(region);
 }
 
+MappedFile::RawConstSpan MappedFile::CheckedSpan(size_t elem_size,
+                                                 size_t align) const {
+  const size_t n = size();
+  if (n == 0) return {nullptr, 0};
+  ABSL_HARDENING_ASSERT(elem_size > 0 && n % elem_size == 0);
+  ABSL_HARDENING_ASSERT(align > 0 &&
+                        reinterpret_cast<uintptr_t>(region_.data) % align == 0);
+  return {region_.data, n / elem_size};
+}
+
+MappedFile::RawMutableSpan MappedFile::CheckedMutableSpan(size_t elem_size,
+                                                          size_t align) {
+  ABSL_HARDENING_ASSERT(!is_mmap());
+  const RawConstSpan s = CheckedSpan(elem_size, align);
+  return {const_cast<void*>(s.data), s.count};
+}
+
+MappedFile* MappedFile::AllocateElements(size_t count, size_t elem_size,
+                                         size_t align) {
+  ABSL_HARDENING_ASSERT(
+      elem_size > 0 && count <= std::numeric_limits<size_t>::max() / elem_size);
+  return Allocate(count * elem_size, align);
+}
+
 MappedFile* MappedFile::Allocate(size_t size, size_t align) {
+  ABSL_HARDENING_ASSERT(size == 0 || (align > 0 && (align & (align - 1)) == 0));
   MemoryRegion region;
-  region.data = nullptr;
-  region.offset = 0;
+  region.size = size;
+  region.ownership = MemoryRegion::Ownership::kAllocated;
   if (size > 0) {
-    region.offset = align;
+    region.align = align;
     region.data = static_cast<char*>(operator new(size, std::align_val_t{align}
                                                   ));
   }
-  region.mmap = nullptr;
-  region.size = size;
   return new MappedFile(region);
 }
 
 MappedFile* MappedFile::Borrow(void* data) {
   MemoryRegion region;
   region.data = data;
-  region.mmap = data;
-  region.size = 0;
-  region.offset = 0;
+  region.ownership = MemoryRegion::Ownership::kBorrowed;
   return new MappedFile(region);
 }
 
