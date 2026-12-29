@@ -539,7 +539,7 @@ void ComposeFstImpl<CacheStore, Filter, StateTable>::SetMatchType() {
 // Computes the composition of two transducers. This version is a delayed FST.
 // If FST1 transduces string x to y with weight a and FST2 transduces y to z
 // with weight b, then their composition transduces string x to z with weight
-// Times(x, z).
+// Times(a, b).
 //
 // The output labels of the first transducer or the input labels of the second
 // transducer must be sorted (with the default matcher). The weights need to

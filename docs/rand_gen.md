@@ -14,13 +14,22 @@ super-final state.
 ## Usage
 
 ```cpp
-template <class Arc>
-void RandGen(const Fst<Arc> &ifst, MutableFst<Arc> *ofst);
+template <class FromArc, class ToArc>
+void RandGen(const Fst<FromArc> &ifst, MutableFst<ToArc> *ofst,
+             absl::BitGenRef bit_gen);
 ```
 
 ```cpp
-template <class Arc, class ArcSelector>
-void RandGen(const Fst<Arc> &ifst, MutableFst<Arc> *ofst, const RandGenOptions<ArcSelector> &opts);
+template <class FromArc, class ToArc, class Selector>
+void RandGen(const Fst<FromArc> &ifst, MutableFst<ToArc> *ofst,
+             const RandGenOptions<Selector> &opts, absl::BitGenRef bit_gen);
+```
+
+```cpp
+template <class FromArc, class ToArc, class Sampler>
+RandGenFst<FromArc, ToArc, Sampler>::RandGenFst(
+    const Fst<FromArc> &fst, const RandGenFstOptions<Sampler> &opts,
+    absl::BitGenRef bit_gen);
 ```
 
 ```bash
@@ -33,23 +42,23 @@ fstrandgen [--max_length=$l] [--npath=$n] [--seed=$s] [--select=$sel] in.fst out
 
 ![Input FST for random generation.](images/randgen1.png)
 
-### Relabel(A, &B) using UniformArcSelector:
+### Random generation using UniformArcSelector:
 
 ![A randomly generated path from the FST.](images/randgen2.png)
 
 ```bash
-RandGen(A, &B);
-RandGen(A, &B, RandGenOptions<UniformArcSelector<Arc> >(UniformArcSelector<Arc>()));
+RandGen(A, &B, bit_gen);
+RandGen(A, &B, RandGenOptions<UniformArcSelector<Arc>>(UniformArcSelector<Arc>()), bit_gen);
 
 fstrandgen a.fst b.fst
 ```
 
-### Relabel(A, &B) using LogProbArcSelector:
+### Random generation using LogProbArcSelector:
 
 ![Another randomly generated path.](images/randgen3.png)
 
 ```bash
-RandGen(A, &B, RandGenOptions<LogProbArcSelector<Arc> >(LogProbArcSelector<Arc>()));
+RandGen(A, &B, RandGenOptions<LogProbArcSelector<Arc>>(LogProbArcSelector<Arc>()), bit_gen);
 
 fstrandgen --select=log_prob a.fst b.fst
 ```

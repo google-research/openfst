@@ -15,8 +15,13 @@ as well for $n$-shortest with $n > 1$ (valid for `TropicalWeight`).
 ## Usage
 
 ```cpp
-template<class Arc>
-void ShortestPath(const Fst<Arc> &ifst, MutableFst<Arc> *ofst, size_t n = 1);
+template <class Arc>
+void ShortestPath(const Fst<Arc> &ifst, MutableFst<Arc> *ofst,
+                  int32_t nshortest = 1, bool unique = false,
+                  bool first_path = false,
+                  typename Arc::Weight weight_threshold = Arc::Weight::Zero(),
+                  typename Arc::StateId state_threshold = kNoStateId,
+                  float delta = kShortestDelta);
 ```
 
 ```bash

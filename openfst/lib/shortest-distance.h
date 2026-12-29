@@ -259,8 +259,8 @@ void ShortestDistanceState<Arc, Queue, ArcFilter,
 // options argument. The distance vector will contain a unique element for
 // which Member() is false if an error was encountered.
 //
-// The weights must must be right distributive and k-closed (i.e., 1 +
-// x + x^2 + ... + x^(k +1) = 1 + x + x^2 + ... + x^k).
+// The weights must be right distributive and k-closed (i.e., 1 + x + x^2 + ...
+// + x^(k + 1) = 1 + x + x^2 + ... + x^k).
 //
 // Complexity:
 //
@@ -295,8 +295,8 @@ void ShortestDistance(
 // contain a unique element for which Member() is false if an error was
 // encountered.
 //
-// The weights must must be right (left) distributive if reverse is false (true)
-// and k-closed (i.e., 1 + x + x^2 + ... + x^(k +1) = 1 + x + x^2 + ... + x^k).
+// The weights must be right (left) distributive if reverse is false (true)
+// and k-closed (i.e., 1 + x + x^2 + ... + x^(k + 1) = 1 + x + x^2 + ... + x^k).
 //
 // Arc weights must satisfy the property that the sum of the weights of one or
 // more paths from some state S to T is never Zero(). In particular, arc weights

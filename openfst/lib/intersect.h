@@ -132,7 +132,7 @@ class ArcIterator<IntersectFst<Arc>> : public ArcIterator<ComposeFst<Arc>> {
 using StdIntersectFst = IntersectFst<StdArc>;
 
 // Computes the intersection (Hadamard product) of two FSAs. This version
-// writes the intersection to an output MurableFst. Only strings that are in
+// writes the intersection to an output MutableFst. Only strings that are in
 // both automata are retained in the result.
 //
 // The two arguments must be acceptors. One of the arguments must be

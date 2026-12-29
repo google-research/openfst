@@ -16,8 +16,10 @@ and $k$-closed (i.e., $1 \oplus x \oplus x^2 \oplus \dots \oplus x^{k+1} = 1
 ## Usage
 
 ```cpp
-template<class Arc>
-void ShortestDistance(const Fst<Arc> &fst, vector<typename Arc::Weight> *distance, bool reverse = false);
+template <class Arc>
+void ShortestDistance(const Fst<Arc> &fst,
+                      std::vector<typename Arc::Weight> *distance,
+                      bool reverse = false, float delta = kShortestDelta);
 ```
 
 ```bash

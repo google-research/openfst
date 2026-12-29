@@ -7,7 +7,7 @@ strings that are in both automata are retained in the result.
 
 The two arguments must be [acceptors](glossary.md#acceptor). One of the
 arguments must be [label-sorted](arc_sort.md) (or otherwise support an
-appropriate [matcher](quick_tour.md#matcher)).The weights need to form a
+appropriate [matcher](quick_tour.md#matcher)). The weights need to form a
 [commutative semiring](weight_requirements.md) (valid for `TropicalWeight` and
 `LogWeight` for instance).
 

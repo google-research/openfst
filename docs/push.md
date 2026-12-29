@@ -3,7 +3,7 @@
 ## Description
 
 This operation produces an equivalent transducer by pushing the weights and/or
-the labels towards the initial state or toward the final states.
+the labels towards the initial state or towards the final states.
 
 ### Weight pushing
 
@@ -26,13 +26,18 @@ incoming paths.
 ## Usage
 
 ```cpp
-const uint32 kPushWeights = 0x0001;
-const uint32 kPushLabels =  0x0002;
+inline constexpr uint8_t kPushWeights = 0x01;
+inline constexpr uint8_t kPushLabels = 0x02;
 
 enum ReweightType { REWEIGHT_TO_INITIAL, REWEIGHT_TO_FINAL };
 
+template <class Arc>
+void Push(MutableFst<Arc> *fst, ReweightType type = REWEIGHT_TO_INITIAL,
+          float delta = kShortestDelta, bool remove_total_weight = false);
+
 template <class Arc, ReweightType rtype>
-void Push(const Fst<Arc> &ifst, MutableFst<Arc> *ofst, uint32 ptype);
+void Push(const Fst<Arc> &ifst, MutableFst<Arc> *ofst, uint8_t ptype,
+          float delta = kShortestDelta);
 ```
 
 ```bash

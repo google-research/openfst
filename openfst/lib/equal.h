@@ -54,7 +54,7 @@ class WeightApproxEqual {
 };
 
 // Tests if two FSTs have the same states and arcs in the same order (when
-// etype & kEqualFst); optionally, also checks equality of FST types
+// etype & kEqualFsts); optionally, also checks equality of FST types
 // (etype & kEqualFstTypes) and compatibility of stored properties
 // (etype & kEqualCompatProperties) and of symbol tables
 // (etype & kEqualCompatSymbols).

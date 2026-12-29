@@ -12,9 +12,10 @@ configure      | include
 A PDT is encoded as an FST where some transitions are labeled with open or close
 parentheses. To be interpreted as a PDT, the parentheses must balance on a path.
 The subset of the transducer labels that correspond to parenthesis (open,
-closed) pairs is designated from the C++-library in a `vector<pair<Label,
-Label>>` and from the command line in a file of lines of label pairs (typically
-passed with the flag `--pdt_parentheses`). See Cyril Allauzen and Michael Riley,
+closed) pairs is designated from the C++-library in a
+`vector<pair<Label, Label>>` and from the command line in a file of lines of
+label pairs (typically passed with the flag `--pdt_parentheses`). See Cyril
+Allauzen and Michael Riley,
 ["A Pushdown Transducer Extension for the OpenFst Library"](https://static.googleusercontent.com/media/research.google.com/en//pubs/archive/40342.pdf),
 *Proceedings of the Seventeenth International Conference on Implementation and
 Application of Automata*, (CIAA 2012)

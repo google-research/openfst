@@ -43,7 +43,7 @@ fstdeterminize a.fst out.fst
 ![Result of Determinize(A).](images/determinize2.jpg)
 
 ```bash
-Determinize(&A);
+Determinize(A, &B);
 DeterminizeFst<Arc>(A);
 fstdeterminize a.fst out.fst
 ```
@@ -68,9 +68,9 @@ Epsilons may be added as input labels at the ends of paths when determinizing
 transducers. If input transducer also contains epsilons, this may result in a
 non-deterministic result even when the epsilons are treated as regular symbols.
 The *subsequential label* can be chosen as a non-zero value to avoid this issue
-by passing it as an option
+by passing it as an option.
 
-Non-functional transducers are handled by choosing he determinize type option
+Non-functional transducers are handled by choosing the determinize type option
 (in a variant call to this function/class):
 
 *   FUNCTIONAL: give an error for non-functional input (default)
@@ -80,7 +80,7 @@ Non-functional transducers are handled by choosing he determinize type option
     non-deterministic by the default use of epsilons as the $p$-subsequential
     labels found at the ends of paths. Care should be taken that these
     $p$-subsequential labels ($\mathtt{subsequential\_label}, \dots,
-    \mathtt{subsequential\_label} - p - 1$) do not collide with existing
+    \mathtt{subsequential\_label} + p - 1$) do not collide with existing
     labels.
 *   DISAMBIGUATE: only the shortest path output for each input is retained,
     permissible when the semiring has the
