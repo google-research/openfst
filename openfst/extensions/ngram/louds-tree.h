@@ -44,7 +44,8 @@ class LoudsTree {
       const size_t array_size = other.bitmap_.ArraySize();
       bm_ = absl::make_unique_for_overwrite<uint64_t[]>(array_size);
       std::copy_n(other.bm_.get(), array_size, bm_.get());
-      bitmap_.BuildIndex(bm_.get(), other.bitmap_.Bits());
+      bitmap_.BuildIndex(absl::MakeConstSpan(bm_.get(), array_size),
+                         other.bitmap_.Bits());
     }
   }
 
@@ -61,8 +62,9 @@ class LoudsTree {
   // would have degree sequence {2, 0, 2, 0, 0}
   // Returns true if the initialization is successful.
   bool Init(absl::Span<const size_t> degreeseq) {
-    size_t nodes = degreeseq.size();
-    bm_ = std::make_unique<uint64_t[]>(BitmapIndex::StorageSize(2 * nodes + 1));
+    const size_t nodes = degreeseq.size();
+    const size_t storage_size = BitmapIndex::StorageSize(2 * nodes + 1);
+    bm_ = std::make_unique<uint64_t[]>(storage_size);
     if (nodes == 0) {
       initialized_ = true;
       return true;
@@ -82,13 +84,14 @@ class LoudsTree {
       return false;
     }
 
+    const absl::Span<uint64_t> bm_span(bm_.get(), storage_size);
     size_t cur = 2;
-    BitmapIndex::Set(bm_.get(), 0);
+    BitmapIndex::Set(bm_span, 0);
     for (auto deg : degreeseq) {
-      for (int i = 0; i < deg; ++i) BitmapIndex::Set(bm_.get(), cur++);
+      for (int i = 0; i < deg; ++i) BitmapIndex::Set(bm_span, cur++);
       ++cur;
     }
-    bitmap_.BuildIndex(bm_.get(), 2 * nodes + 1);
+    bitmap_.BuildIndex(bm_span, 2 * nodes + 1);
     initialized_ = true;
     return true;
   }
@@ -218,8 +221,10 @@ class LoudsTree {
   // Initialize given the bit representation of the tree, used only for
   // read/write.
   bool Init(std::unique_ptr<uint64_t[]> bm, size_t nodes) {
+    const size_t storage_size = BitmapIndex::StorageSize(2 * nodes + 1);
     bm_ = std::move(bm);
-    bitmap_.BuildIndex(bm_.get(), 2 * nodes + 1);
+    bitmap_.BuildIndex(absl::MakeConstSpan(bm_.get(), storage_size),
+                       2 * nodes + 1);
     initialized_ = true;
     return true;
   }
