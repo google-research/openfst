@@ -47,7 +47,6 @@ TBA
 
 ## References
 
-*   Mehryar Mohri. [Generic epsilon-removal and input epsilon-normalization
-    algorithms for weighted
-    transducers](http://www.cs.nyu.edu/~mohri/postscript/ijfcs.ps),
+*   Mehryar Mohri.
+    [Generic epsilon-removal and input epsilon-normalization algorithms for weighted transducers](http://www.cs.nyu.edu/~mohri/postscript/ijfcs.ps),
     *International Journal of Computer Science*, 13(1): 129-143, 2002.

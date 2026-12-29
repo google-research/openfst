@@ -20,8 +20,8 @@ minimality property. If a second output argument is given to `Minimize`, then
 the first output `B` will be the minimal real-time transducer with each strings
 that is the output label of a transition being mapped to a new output symbol,
 the second output transducer `C` represents the mapping between new output
-labels and old output labels. Hence, we will have that `A` is equivalent to `B o
-C`.
+labels and old output labels. Hence, we will have that `A` is equivalent to
+`B o C`.
 
 ## Usage
 

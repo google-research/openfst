@@ -82,7 +82,6 @@ efficient usage.
 
 ## References
 
-*   Mehryar Mohri. [Generic Epsilon-Removal and Input Epsilon-Normalization
-    Algorithms for Weighted
-    Transducers](http://www.cs.nyu.edu/~mohri/postscript/ijfcs.ps),
+*   Mehryar Mohri.
+    [Generic Epsilon-Removal and Input Epsilon-Normalization Algorithms for Weighted Transducers](http://www.cs.nyu.edu/~mohri/postscript/ijfcs.ps),
     *International Journal of Computer Science*, 13(1):129-143 (2002).
