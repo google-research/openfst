@@ -61,7 +61,7 @@ MappedFile::~MappedFile() {
     if (region_.mmap) {
       VLOG(2) << "munmap'ed " << region_.size << " bytes at " << region_.mmap;
 #ifdef _WIN32
-      if (UnmapViewOfFile(region_.mmap) != 0) {
+      if (UnmapViewOfFile(region_.mmap) == 0) {
         LOG(ERROR) << "Failed to unmap region: " << GetLastError();
       }
       CloseHandle(region_.file_mapping);
@@ -166,7 +166,7 @@ MappedFile* absl_nullable MappedFile::MapFromFileDescriptor(int fd, size_t pos,
   const DWORD max_size_lo = upsize & DWORD_MAX;
   HANDLE file_mapping = CreateFileMappingA(file, nullptr, PAGE_READONLY,
                                            max_size_hi, max_size_lo, nullptr);
-  if (file_mapping == INVALID_HANDLE_VALUE) {
+  if (file_mapping == nullptr) {
     LOG(ERROR) << "Can't create mapping for fd=" << fd << " size=" << upsize
                << ": " << GetLastError();
     return nullptr;
