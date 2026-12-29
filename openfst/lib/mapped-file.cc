@@ -21,9 +21,11 @@
 #include <fcntl.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <new>
 
+#include "absl/base/macros.h"
 #include "absl/base/nullability.h"
 #include "absl/types/span.h"
 
@@ -201,6 +203,30 @@ MappedFile* absl_nullable MappedFile::MapFromFileDescriptor(int fd, size_t pos,
   region.file_mapping = file_mapping;
 #endif  // _WIN32
   return new MappedFile(region);
+}
+
+MappedFile::RawConstSpan MappedFile::CheckedSpan(size_t elem_size,
+                                                 size_t align) const {
+  const size_t n = size();
+  if (n == 0) return {nullptr, 0};
+  ABSL_HARDENING_ASSERT(elem_size > 0 && n % elem_size == 0);
+  ABSL_HARDENING_ASSERT(align > 0 &&
+                        reinterpret_cast<uintptr_t>(region_.data) % align == 0);
+  return {region_.data, n / elem_size};
+}
+
+MappedFile::RawMutableSpan MappedFile::CheckedMutableSpan(size_t elem_size,
+                                                          size_t align) {
+  ABSL_HARDENING_ASSERT(!is_mmap());
+  const RawConstSpan s = CheckedSpan(elem_size, align);
+  return {const_cast<void*>(s.data), s.count};
+}
+
+MappedFile* MappedFile::AllocateElements(size_t count, size_t elem_size,
+                                         size_t align) {
+  ABSL_HARDENING_ASSERT(
+      elem_size > 0 && count <= std::numeric_limits<size_t>::max() / elem_size);
+  return Allocate(count * elem_size, align);
 }
 
 MappedFile* MappedFile::Allocate(size_t size, size_t align) {

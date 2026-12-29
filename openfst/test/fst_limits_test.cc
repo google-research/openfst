@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "absl/base/options.h"
 #include "absl/flags/flag.h"
 #include "absl/flags/reflection.h"
 #include "absl/types/span.h"
@@ -331,6 +332,65 @@ TEST(ConstLimitsTest, StartStateOutOfRangeTest) {
     EXPECT_EQ(StdConstFstImpl::Read(iss, opts), nullptr);
   }
 }
+
+#if defined(GTEST_HAS_DEATH_TEST) &&                  \
+    (!defined(NDEBUG) || ABSL_OPTION_HARDENED == 1 || \
+     ABSL_OPTION_HARDENED == 2)
+TEST(ConstLimitsDeathTest, OutOfBoundsStateAccess) {
+  VectorFst<StdArc> vfst;
+  vfst.AddState();
+  vfst.AddState();
+  vfst.SetStart(0);
+  vfst.AddArc(0, StdArc(1, 1, StdArc::Weight::One(), 1));
+  vfst.SetFinal(1, StdArc::Weight::One());
+  const ConstFst<StdArc> cfst(vfst);
+
+  for (const StdArc::StateId bad_s : {kNoStateId, -100, cfst.NumStates()}) {
+    EXPECT_DEATH((void)cfst.Final(bad_s), "");
+    EXPECT_DEATH((void)cfst.NumArcs(bad_s), "");
+    EXPECT_DEATH((void)cfst.NumInputEpsilons(bad_s), "");
+    EXPECT_DEATH((void)cfst.NumOutputEpsilons(bad_s), "");
+    EXPECT_DEATH((void)ArcIterator<ConstFst<StdArc>>(cfst, bad_s), "");
+    EXPECT_DEATH(
+        {
+          ArcIteratorData<StdArc> data;
+          cfst.InitArcIterator(bad_s, &data);
+        },
+        "");
+  }
+}
+
+TEST(ConstLimitsDeathTest, ArcIteratorOutOfBoundsValue) {
+  VectorFst<StdArc> vfst;
+  vfst.AddState();
+  vfst.AddState();
+  vfst.SetStart(0);
+  vfst.AddArc(0, StdArc(1, 1, StdArc::Weight::One(), 1));
+  vfst.SetFinal(1, StdArc::Weight::One());
+  const ConstFst<StdArc> cfst(vfst);
+
+  EXPECT_DEATH(
+      {
+        ArcIterator<ConstFst<StdArc>> aiter(cfst, 1);
+        (void)aiter.Value();
+      },
+      "");
+  EXPECT_DEATH(
+      {
+        ArcIterator<ConstFst<StdArc>> aiter(cfst, 0);
+        aiter.Next();
+        (void)aiter.Value();
+      },
+      "");
+  EXPECT_DEATH(
+      {
+        ArcIterator<ConstFst<StdArc>> aiter(cfst, 0);
+        aiter.Seek(5);
+        (void)aiter.Value();
+      },
+      "");
+}
+#endif
 
 // VectorFst limits tests.
 
