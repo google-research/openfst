@@ -35,6 +35,7 @@
 #include "absl/base/dynamic_annotations.h"
 #include "absl/log/log.h"
 #include "absl/strings/string_view.h"
+#include "absl/types/span.h"
 #include "openfst/lib/arc.h"
 #include "openfst/lib/expanded-fst.h"
 #include "openfst/lib/fst-decl.h"
@@ -548,6 +549,11 @@ class ArcIterator<ConstFst<Arc, Unsigned>> {
   void SetFlags(uint8_t, uint8_t) {}
 
  private:
+  friend absl::Span<const Arc> OpenFstInternalArcSpan(
+      arc_iterator_internal::SpanTag, const ArcIterator* aiter) {
+    return absl::MakeConstSpan(aiter->arcs_, aiter->narcs_);
+  }
+
   const Arc* arcs_;
   size_t narcs_;
   size_t i_;

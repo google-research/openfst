@@ -34,6 +34,7 @@
 #include "absl/flags/flag.h"
 #include "absl/hash/hash.h"
 #include "absl/log/log.h"
+#include "absl/types/span.h"
 #include "openfst/lib/fst.h"
 #include "openfst/lib/memory.h"
 #include "openfst/lib/mutable-fst.h"
@@ -1243,6 +1244,11 @@ class CacheArcIterator {
   void SetFlags(uint8_t flags, uint8_t mask) {}
 
  private:
+  friend absl::Span<const Arc> OpenFstInternalArcSpan(
+      arc_iterator_internal::SpanTag, const CacheArcIterator* aiter) {
+    return absl::MakeConstSpan(aiter->state_->Arcs(), aiter->state_->NumArcs());
+  }
+
   const State* state_;
   size_t i_;
 

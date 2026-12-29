@@ -28,14 +28,17 @@
 #include <memory>
 #include <optional>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 
 #include "absl/base/attributes.h"
 #include "absl/base/casts.h"
 #include "absl/base/nullability.h"
 #include "absl/container/flat_hash_map.h"
+#include "absl/types/span.h"
 #include "openfst/lib/fst.h"
 #include "openfst/lib/mutable-fst.h"  // for all internal FST accessors.
+#include "openfst/lib/port.h"
 #include "openfst/lib/properties.h"
 #include "openfst/lib/util.h"
 
@@ -263,7 +266,9 @@ class SortedMatcher : public MatcherBase<typename F::Arc> {
     }
     aiter_.emplace(fst_, s);
     aiter_->SetFlags(kArcNoCache, kArcNoCache);
-    narcs_ = internal::NumArcs(fst_, s);
+    if (!arc_iterator_internal::TryNumArcs(*aiter_).has_value()) {
+      narcs_ = internal::NumArcs(fst_, s);
+    }
     loop_.nextstate = s;
   }
 
@@ -341,6 +346,14 @@ class SortedMatcher : public MatcherBase<typename F::Arc> {
   }
 
   bool BinarySearch();
+  bool BinarySearchSpan(absl::Span<const Arc> arcs);
+  bool BinarySearchFallback();
+  // Kept out of line so the rare non-span fallback for virtual `Fst<Arc>`
+  // iterators does not bloat `BinarySearch()` or cause extra callee-saved
+  // spills on the contiguous-span fast path.
+  ABSL_ATTRIBUTE_NOINLINE bool BinarySearchFallbackNoInline() {
+    return BinarySearchFallback();
+  }
   bool LinearSearch();
   bool Search();
 
@@ -365,8 +378,45 @@ class SortedMatcher : public MatcherBase<typename F::Arc> {
 // If multiple elements are equal to the `match_label_`, returns the rightmost
 // one.
 template <class FST>
-inline bool SortedMatcher<FST>::BinarySearch() {
-  size_t size = narcs_;
+inline bool SortedMatcher<FST>::BinarySearchSpan(absl::Span<const Arc> arcs) {
+  size_t size = arcs.size();
+  if (size == 0) {
+    return false;
+  }
+  const Arc* const data = arcs.data();
+  // Single loop parameterized by member pointer keeps `BinarySearchSpan()`
+  // compact enough to inline into `Search()` and `Find()`.
+  const Label Arc::* const label_ptr =
+      match_type_ == MATCH_INPUT ? &Arc::ilabel : &Arc::olabel;
+  size_t high = size - 1;
+  // Invariant: `0 <= high - size + 1` and `high < arcs.size()`, so `mid` and
+  // `high` always index within `arcs` without per-probe bounds checks.
+  while (size > 1) {
+    const size_t half = size / 2;
+    const size_t mid = high - half;
+    // Binary-search comparisons are ~50/50; mark unpredictable directly on the
+    // `if` condition so Clang attaches `!unpredictable` metadata and keeps a
+    // branchless conditional move instead of converting to a branch.
+    if (FST_UNPREDICTABLE(data[mid].*label_ptr >= match_label_)) {
+      high = mid;
+    }
+    size -= half;
+  }
+  const Label label = data[high].*label_ptr;
+  if (label == match_label_) {
+    aiter_->Seek(high);
+    return true;
+  }
+  if (label < match_label_) {
+    ++high;
+  }
+  aiter_->Seek(high);
+  return false;
+}
+
+template <class FST>
+inline bool SortedMatcher<FST>::BinarySearchFallback() {
+  size_t size = arc_iterator_internal::TryNumArcs(*aiter_).value_or(narcs_);
   if (size == 0) {
     return false;
   }
@@ -389,6 +439,19 @@ inline bool SortedMatcher<FST>::BinarySearch() {
     aiter_->Next();
   }
   return false;
+}
+
+template <class FST>
+inline bool SortedMatcher<FST>::BinarySearch() {
+  const auto arcs = arc_iterator_internal::TryArcSpan(*aiter_);
+  if constexpr (std::is_same_v<decltype(arcs), const std::nullopt_t>) {
+    return BinarySearchFallback();
+  } else {
+    if (arcs.has_value()) {
+      return BinarySearchSpan(*arcs);
+    }
+    return BinarySearchFallbackNoInline();
+  }
 }
 
 // Returns true iff match to match_label_, positioning arc iterator at lower

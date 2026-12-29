@@ -20,8 +20,11 @@
 #include "openfst/lib/matcher.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -33,6 +36,7 @@
 #include "openfst/lib/arc.h"
 #include "openfst/lib/arcsort.h"
 #include "openfst/lib/cache.h"
+#include "openfst/lib/compact-fst.h"
 #include "openfst/lib/compose-filter.h"
 #include "openfst/lib/compose.h"
 #include "openfst/lib/const-fst.h"
@@ -43,6 +47,7 @@
 #include "openfst/lib/matcher-fst.h"
 #include "openfst/lib/properties.h"
 #include "openfst/lib/relabel.h"
+#include "openfst/lib/symbol-table.h"
 #include "openfst/lib/util.h"
 #include "openfst/lib/vector-fst.h"
 #include "openfst/lib/verify.h"
@@ -740,6 +745,285 @@ TEST_F(MatcherTest, MatcherFstCustomDataSpecializations) {
   EXPECT_EQ(lmatcher.GetFst().NumStates(), cfst.NumStates());
   EXPECT_NE(lmatcher.Flags() & kInputLookAheadMatcher, 0u);
   IterateAndMatch(lmatcher.GetFst(), &lmatcher);
+}
+
+// Wraps an FST to count `NumArcs(StateId)` calls and optionally force
+// `InitArcIterator` through an `ArcIteratorBase` fallback.
+class CountingNumArcsFst : public StdFst {
+ public:
+  CountingNumArcsFst(const StdFst& fst, bool use_base_iterator)
+      : fst_(fst), use_base_iterator_(use_base_iterator) {}
+
+  StateId Start() const override { return fst_.Start(); }
+  Weight Final(StateId s) const override { return fst_.Final(s); }
+  size_t NumArcs(StateId s) const override {
+    ++num_arcs_calls_;
+    return fst_.NumArcs(s);
+  }
+  size_t NumInputEpsilons(StateId s) const override {
+    return fst_.NumInputEpsilons(s);
+  }
+  size_t NumOutputEpsilons(StateId s) const override {
+    return fst_.NumOutputEpsilons(s);
+  }
+  uint64_t Properties(uint64_t mask, bool test) const override {
+    return fst_.Properties(mask, test);
+  }
+  const std::string& Type() const override { return fst_.Type(); }
+  CountingNumArcsFst* Copy(bool safe = false) const override {
+    return new CountingNumArcsFst(fst_, use_base_iterator_);
+  }
+  const SymbolTable* InputSymbols() const override {
+    return fst_.InputSymbols();
+  }
+  const SymbolTable* OutputSymbols() const override {
+    return fst_.OutputSymbols();
+  }
+  void InitStateIterator(StateIteratorData<Arc>* data) const override {
+    fst_.InitStateIterator(data);
+  }
+  void InitArcIterator(StateId s, ArcIteratorData<Arc>* data) const override {
+    if (!use_base_iterator_) {
+      fst_.InitArcIterator(s, data);
+      return;
+    }
+    class DelegatingArcIteratorBase : public ArcIteratorBase<Arc> {
+     public:
+      DelegatingArcIteratorBase(const StdFst& fst, StateId state)
+          : aiter_(fst, state) {}
+      bool Done() const override { return aiter_.Done(); }
+      const Arc& Value() const override { return aiter_.Value(); }
+      void Next() override { aiter_.Next(); }
+      size_t Position() const override { return aiter_.Position(); }
+      void Reset() override { aiter_.Reset(); }
+      void Seek(size_t a) override { aiter_.Seek(a); }
+      uint8_t Flags() const override { return aiter_.Flags(); }
+      void SetFlags(uint8_t flags, uint8_t mask) override {
+        aiter_.SetFlags(flags, mask);
+      }
+
+     private:
+      ArcIterator<StdFst> aiter_;
+    };
+    data->base = std::make_unique<DelegatingArcIteratorBase>(fst_, s);
+  }
+
+  size_t num_arcs_calls() const { return num_arcs_calls_; }
+
+ private:
+  const StdFst& fst_;
+  bool use_base_iterator_;
+  mutable size_t num_arcs_calls_ = 0;
+};
+
+TEST_F(MatcherTest, SortedMatcherAvoidsRedundantNumArcsLookup) {
+  const StdConstFst cfst(*lm_fst_);
+  const StdCompactAcceptorFst compact_fst(*lm_fst_);
+  const ArcSortFst<StdArc, ILabelCompare<StdArc>> sorted_fst(
+      *lm_fst_, ILabelCompare<Arc>());
+  const StdArcLookAheadFst la_fst(*lm_fst_);
+  const StateId start = lm_fst_->Start();
+  const size_t expected_narcs = lm_fst_->NumArcs(start);
+  EXPECT_EQ(
+      arc_iterator_internal::TryNumArcs(ArcIterator<StdConstFst>(cfst, start)),
+      expected_narcs);
+  EXPECT_EQ(arc_iterator_internal::TryNumArcs(
+                ArcIterator<StdVectorFst>(*lm_fst_, start)),
+            expected_narcs);
+  EXPECT_EQ(arc_iterator_internal::TryNumArcs(
+                ArcIterator<StdCompactAcceptorFst>(compact_fst, start)),
+            expected_narcs);
+  EXPECT_EQ(arc_iterator_internal::TryNumArcs(
+                ArcIterator<ArcSortFst<StdArc, ILabelCompare<StdArc>>>(
+                    sorted_fst, start)),
+            expected_narcs);
+  EXPECT_EQ(arc_iterator_internal::TryNumArcs(
+                ArcIterator<StdArcLookAheadFst>(la_fst, start)),
+            expected_narcs);
+  IterativeTest<SortedMatcher<StdConstFst>>(cfst, /*count=*/1);
+  IterativeTest<SortedMatcher<StdVectorFst>>(*lm_fst_, /*count=*/1);
+  IterativeTest<SortedMatcher<StdCompactAcceptorFst>>(compact_fst, /*count=*/1);
+  IterativeTest<SortedMatcher<ArcSortFst<StdArc, ILabelCompare<StdArc>>>>(
+      sorted_fst, /*count=*/1);
+
+  // Generic `StdFst` backed by contiguous `ArcIteratorData::arcs` should not
+  // call `NumArcs(s)` during `SortedMatcher::SetState`.
+  const CountingNumArcsFst direct_fst(cfst, /*use_base_iterator=*/false);
+  EXPECT_EQ(
+      arc_iterator_internal::TryNumArcs(ArcIterator<StdFst>(direct_fst, start)),
+      expected_narcs);
+  SortedMatcher<StdFst> direct_matcher(&direct_fst, MATCH_INPUT);
+  IterateAndMatch(direct_fst, &direct_matcher);
+  EXPECT_EQ(direct_fst.num_arcs_calls(), 0u);
+
+  // Generic `StdFst` backed by an `ArcIteratorBase` falls back to `NumArcs(s)`.
+  const CountingNumArcsFst base_fst(cfst, /*use_base_iterator=*/true);
+  EXPECT_EQ(
+      arc_iterator_internal::TryNumArcs(ArcIterator<StdFst>(base_fst, start)),
+      std::nullopt);
+  SortedMatcher<StdFst> base_matcher(&base_fst, MATCH_INPUT);
+  IterateAndMatch(base_fst, &base_matcher);
+  EXPECT_GT(base_fst.num_arcs_calls(), 0u);
+}
+
+TEST_F(MatcherTest, SortedMatcherSpanBinarySearch) {
+  static_assert(
+      !std::is_same_v<decltype(arc_iterator_internal::TryArcSpan(
+                          std::declval<const ArcIterator<StdConstFst>&>())),
+                      std::nullopt_t>);
+  static_assert(
+      !std::is_same_v<decltype(arc_iterator_internal::TryArcSpan(
+                          std::declval<const ArcIterator<StdVectorFst>&>())),
+                      std::nullopt_t>);
+  static_assert(
+      !std::is_same_v<decltype(arc_iterator_internal::TryArcSpan(
+                          std::declval<const ArcIterator<
+                              ArcSortFst<StdArc, ILabelCompare<StdArc>>>&>())),
+                      std::nullopt_t>);
+  static_assert(!std::is_same_v<
+                decltype(arc_iterator_internal::TryArcSpan(
+                    std::declval<const ArcIterator<StdArcLookAheadFst>&>())),
+                std::nullopt_t>);
+  static_assert(std::is_same_v<
+                decltype(arc_iterator_internal::TryArcSpan(
+                    std::declval<const ArcIterator<StdCompactAcceptorFst>&>())),
+                std::nullopt_t>);
+  static_assert(
+      !std::is_same_v<decltype(arc_iterator_internal::TryArcSpan(
+                          std::declval<const ArcIterator<StdFst>&>())),
+                      std::nullopt_t>);
+
+  // Build an acceptor with an empty state (0), a single-arc state (1), and a
+  // multi-arc state with duplicate labels (2: labels 2, 5, 5, 5, 9).
+  StdVectorFst vfst;
+  vfst.AddStates(3);
+  vfst.SetStart(0);
+  vfst.AddArc(1, Arc(4, 4, Weight(1.0f), 0));
+  vfst.AddArc(2, Arc(2, 2, Weight(1.0f), 0));
+  vfst.AddArc(2, Arc(5, 5, Weight(2.0f), 0));
+  vfst.AddArc(2, Arc(5, 5, Weight(3.0f), 1));
+  vfst.AddArc(2, Arc(5, 5, Weight(4.0f), 2));
+  vfst.AddArc(2, Arc(9, 9, Weight(5.0f), 0));
+  ArcSort(&vfst, ILabelCompare<Arc>());
+
+  const auto check_matcher = [](auto* matcher, MatchType match_type) {
+    // Empty state.
+    matcher->SetState(0);
+    EXPECT_FALSE(matcher->Find(2));
+    EXPECT_TRUE(matcher->Done());
+    matcher->LowerBound(2);
+    EXPECT_TRUE(matcher->Done());
+    EXPECT_EQ(matcher->Position(), 0u);
+
+    // Single-arc state (label 4).
+    matcher->SetState(1);
+    EXPECT_FALSE(matcher->Find(3));
+    EXPECT_TRUE(matcher->Done());
+    EXPECT_TRUE(matcher->Find(4));
+    ASSERT_FALSE(matcher->Done());
+    EXPECT_EQ(matcher->Position(), 0u);
+    EXPECT_EQ(match_type == MATCH_INPUT ? matcher->Value().ilabel
+                                        : matcher->Value().olabel,
+              4);
+    matcher->Next();
+    EXPECT_TRUE(matcher->Done());
+    EXPECT_FALSE(matcher->Find(5));
+    EXPECT_TRUE(matcher->Done());
+    matcher->LowerBound(3);
+    EXPECT_FALSE(matcher->Done());
+    EXPECT_EQ(matcher->Position(), 0u);
+    matcher->LowerBound(5);
+    EXPECT_TRUE(matcher->Done());
+    EXPECT_EQ(matcher->Position(), 1u);
+
+    // Multi-arc state with duplicates (labels 2, 5, 5, 5, 9).
+    matcher->SetState(2);
+    EXPECT_FALSE(matcher->Find(1));
+    EXPECT_FALSE(matcher->Find(4));
+    EXPECT_FALSE(matcher->Find(6));
+    EXPECT_FALSE(matcher->Find(10));
+
+    EXPECT_TRUE(matcher->Find(5));
+    EXPECT_EQ(matcher->Position(), 1u);
+    std::vector<float> matched_weights;
+    for (; !matcher->Done(); matcher->Next()) {
+      EXPECT_EQ(match_type == MATCH_INPUT ? matcher->Value().ilabel
+                                          : matcher->Value().olabel,
+                5);
+      matched_weights.push_back(matcher->Value().weight.Value());
+    }
+    EXPECT_EQ(matched_weights, (std::vector<float>{2.0f, 3.0f, 4.0f}));
+
+    matcher->LowerBound(1);
+    EXPECT_EQ(matcher->Position(), 0u);
+    EXPECT_FALSE(matcher->Done());
+    matcher->LowerBound(5);
+    EXPECT_EQ(matcher->Position(), 1u);
+    EXPECT_FALSE(matcher->Done());
+    matcher->LowerBound(6);
+    EXPECT_EQ(matcher->Position(), 4u);
+    ASSERT_FALSE(matcher->Done());
+    EXPECT_EQ(match_type == MATCH_INPUT ? matcher->Value().ilabel
+                                        : matcher->Value().olabel,
+              9);
+    matcher->LowerBound(10);
+    EXPECT_EQ(matcher->Position(), 5u);
+    EXPECT_TRUE(matcher->Done());
+  };
+
+  const StdConstFst cfst(vfst);
+  const StdCompactAcceptorFst compact_fst(vfst);
+  const ArcSortFst<StdArc, ILabelCompare<StdArc>> sorted_fst(
+      vfst, ILabelCompare<Arc>());
+  const StdArcLookAheadFst la_fst(vfst);
+  const CountingNumArcsFst direct_fst(cfst, /*use_base_iterator=*/false);
+  const CountingNumArcsFst base_fst(cfst, /*use_base_iterator=*/true);
+
+  for (const MatchType match_type : {MATCH_INPUT, MATCH_OUTPUT}) {
+    SortedMatcher<StdVectorFst> vm(vfst, match_type);
+    check_matcher(&vm, match_type);
+
+    SortedMatcher<StdConstFst> cm(cfst, match_type);
+    check_matcher(&cm, match_type);
+
+    SortedMatcher<StdCompactAcceptorFst> cpm(compact_fst, match_type);
+    check_matcher(&cpm, match_type);
+
+    SortedMatcher<ArcSortFst<StdArc, ILabelCompare<StdArc>>> sm(sorted_fst,
+                                                                match_type);
+    check_matcher(&sm, match_type);
+
+    SortedMatcher<StdArcLookAheadFst> lam(la_fst, match_type);
+    check_matcher(&lam, match_type);
+
+    SortedMatcher<StdFst> dm(&direct_fst, match_type);
+    check_matcher(&dm, match_type);
+
+    SortedMatcher<StdFst> bm(&base_fst, match_type);
+    check_matcher(&bm, match_type);
+  }
+  EXPECT_EQ(direct_fst.num_arcs_calls(), 0u);
+
+  // Verify `MATCH_OUTPUT` searches by `olabel` (distinct from `ilabel`).
+  StdVectorFst transducer;
+  transducer.AddStates(2);
+  transducer.SetStart(0);
+  transducer.AddArc(0, Arc(30, 2, Weight(1.0f), 1));
+  transducer.AddArc(0, Arc(20, 5, Weight(2.0f), 1));
+  transducer.AddArc(0, Arc(10, 5, Weight(3.0f), 1));
+  ArcSort(&transducer, OLabelCompare<Arc>());
+  const StdConstFst const_transducer(transducer);
+  SortedMatcher<StdConstFst> om(const_transducer, MATCH_OUTPUT);
+  om.SetState(0);
+  EXPECT_FALSE(om.Find(20));
+  EXPECT_TRUE(om.Find(5));
+  EXPECT_EQ(om.Position(), 1u);
+  EXPECT_EQ(om.Value().ilabel, 10);
+  om.Next();
+  ASSERT_FALSE(om.Done());
+  EXPECT_EQ(om.Value().ilabel, 20);
+  om.Next();
+  EXPECT_TRUE(om.Done());
 }
 
 }  // namespace
