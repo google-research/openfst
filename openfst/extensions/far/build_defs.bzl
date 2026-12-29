@@ -14,6 +14,61 @@
 
 """Helper library to define BUILD rules for FAR manipulation."""
 
+def _convert_far_types_impl(ctx):
+    """Converts FAR and/or FST types with Bazel path mapping."""
+    out = ctx.outputs.far_out
+    args = ctx.actions.args()
+    args.add("convert")
+    if ctx.attr.far_type:
+        args.add("--far_type=" + ctx.attr.far_type)
+    if ctx.attr.fst_type:
+        args.add("--fst_type=" + ctx.attr.fst_type)
+    args.add_all(ctx.attr.extra_args)
+
+    # Pass File objects directly so Bazel path mapping strips target-config
+    # prefixes from input and output paths at execution time.
+    args.add(ctx.file.far_in)
+    args.add(out)
+
+    ctx.actions.run(
+        executable = ctx.executable.tool,
+        inputs = [ctx.file.far_in],
+        outputs = [out],
+        arguments = [args],
+        mnemonic = "ConvertFarTypes",
+        progress_message = (
+            "Converting FST type in FAR %{input} ==> %{output} %{label}"
+        ),
+        execution_requirements = {"supports-path-mapping": "1"},
+    )
+    return [
+        DefaultInfo(
+            files = depset([out]),
+            runfiles = ctx.runfiles(files = [out]),
+        ),
+    ]
+
+_convert_far_types = rule(
+    implementation = _convert_far_types_impl,
+    attrs = {
+        "extra_args": attr.string_list(),
+        "far_in": attr.label(allow_single_file = True, mandatory = True),
+        "far_out": attr.output(mandatory = True),
+        "far_type": attr.string(),
+        "fst_type": attr.string(),
+        "tool": attr.label(
+            executable = True,
+            allow_files = True,
+            cfg = "exec",
+            mandatory = True,
+        ),
+    },
+    # Emit outputs under genfiles/ for parity with native.genrule, since
+    # downstream consumers may reference genfiles output paths directly.
+    # buildifier: disable=output-to-genfiles
+    output_to_genfiles = True,
+)
+
 def convert_far_types(
         name,
         far_in,
@@ -41,26 +96,18 @@ def convert_far_types(
     """
 
     farconvert_rule = far_binary_rule or "//openfst/static:far"
-    farconvert_cmd = "$(location %s) convert " % farconvert_rule
     if not far_type and not fst_type:
         fail("No-op conversion for FAR %s." % far_in)
-    if far_type:
-        farconvert_cmd += " --far_type=%s" % far_type
-    if fst_type:
-        farconvert_cmd += " --fst_type=%s" % fst_type
-    if extra_args:
-        farconvert_cmd += " %s" % extra_args
-    farconvert_cmd += " $(location %s)" % far_in
-    farconvert_cmd += " $(location %s)" % far_out
 
-    native.genrule(
+    _convert_far_types(
         name = name,
-        srcs = [far_in],
-        tools = [farconvert_rule],
-        outs = [far_out],
-        cmd = farconvert_cmd,
-        message = "Converting FST type in FAR %s ==> %s" % (far_in, far_out),
-        **kwds
+        tool = farconvert_rule,
+        far_in = far_in,
+        far_out = far_out,
+        far_type = far_type or "",
+        fst_type = fst_type or "",
+        extra_args = [arg for arg in (extra_args or "").split(" ") if arg],
+        **kwds,
     )
 
 def extract_fsts_from_far(name, far, fsts, far_binary_rule = None, **kwds):
@@ -100,5 +147,5 @@ def extract_fsts_from_far(name, far, fsts, far_binary_rule = None, **kwds):
         tools = [farextract_rule],
         outs = fsts,
         cmd = farextract_cmd,
-        **kwds
+        **kwds,
     )
