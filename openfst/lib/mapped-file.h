@@ -18,14 +18,12 @@
 #ifndef OPENFST_LIB_MAPPED_FILE_H_
 #define OPENFST_LIB_MAPPED_FILE_H_
 
+#include <algorithm>
 #include <cstddef>
-#include <cstdint>
 #include <istream>
-#include <limits>
 #include <string>
 
 #include "absl/base/attributes.h"
-#include "absl/base/macros.h"
 #include "absl/base/nullability.h"
 #include "absl/types/span.h"
 #ifdef _WIN32
@@ -34,20 +32,25 @@
 
 namespace fst {
 
-// A memory region is a simple abstraction for allocated memory or data from
-// memory-mapped files. If mmap is null, then data represents an owned region
-// of size bytes. Otherwise, mmap and size refer to the mapping and data is a
-// casted pointer to a region contained within [mmap, mmap + size). If size is
-// 0, then mmap and data refer to a block of memory managed externally by some
-// other allocator. The offset is used when allocating memory to providing
-// padding for alignment.
+// Describes a memory region owned by or borrowed through a `MappedFile`.
 struct MemoryRegion {
-  void* data;
-  void* mmap;
-  size_t size;
-  size_t offset;
+  enum class Ownership {
+    kBorrowed,
+    kAllocated,
+    kMapped,
+  };
+
+  void* data = nullptr;
+  // Usable byte size starting at `data` (0 for `Borrow(void*)`).
+  size_t size = 0;
+  // Base address and total byte length of the OS mapping (`kMapped` only).
+  void* mmap = nullptr;
+  size_t mmap_size = 0;
+  // Alignment passed to `operator new`/`delete` (`kAllocated` only).
+  size_t align = 0;
+  Ownership ownership = Ownership::kBorrowed;
 #ifdef _WIN32
-  HANDLE file_mapping;
+  HANDLE file_mapping = nullptr;
 #endif
 };
 
@@ -61,22 +64,16 @@ class MappedFile {
 
   // Returns the usable byte size starting at `data()`. For regions created by
   // `Borrow(void*)`, the size is unknown and 0 is returned.
-  size_t size() const {
-    return is_mmap() ? region_.size - region_.offset : region_.size;
-  }
+  size_t size() const { return region_.size; }
 
   // Returns a typed read-only view of the region. When non-empty, requires
   // `size()` to be a multiple of `sizeof(T)` and `data()` to be aligned to
   // `alignof(T)`.
   template <typename T>
-  absl::Span<const T> AsSpan() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
-    const size_t n = size();
-    if (n == 0) return {};
-    ABSL_HARDENING_ASSERT(n % sizeof(T) == 0);
-    ABSL_HARDENING_ASSERT(
-        reinterpret_cast<uintptr_t>(region_.data) % alignof(T) == 0);
-    return absl::MakeConstSpan(static_cast<const T*>(region_.data),
-                               n / sizeof(T));
+  ABSL_ATTRIBUTE_ALWAYS_INLINE absl::Span<const T> AsSpan() const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    const RawConstSpan s = CheckedSpan(sizeof(T), alignof(T));
+    return absl::MakeConstSpan(static_cast<const T*>(s.data), s.count);
   }
 
   // Returns a typed writable view of an allocated region. Requires that the
@@ -84,10 +81,10 @@ class MappedFile {
   // `size()` is a multiple of `sizeof(T)` and `data()` is aligned to
   // `alignof(T)`.
   template <typename T>
-  absl::Span<T> AsMutableSpan() ABSL_ATTRIBUTE_LIFETIME_BOUND {
-    ABSL_HARDENING_ASSERT(!is_mmap());
-    const absl::Span<const T> s = AsSpan<T>();
-    return absl::MakeSpan(const_cast<T*>(s.data()), s.size());
+  ABSL_ATTRIBUTE_ALWAYS_INLINE absl::Span<T> AsMutableSpan()
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    const RawMutableSpan s = CheckedMutableSpan(sizeof(T), alignof(T));
+    return absl::MakeSpan(static_cast<T*>(s.data), s.count);
   }
 
   // Returns a MappedFile object that contains the contents of the input stream
@@ -97,6 +94,19 @@ class MappedFile {
   // input stream.
   static MappedFile* absl_nullable Map(std::istream& istrm, bool memorymap,
                                        const std::string& source, size_t size);
+
+  // Returns a MappedFile object containing `count` elements of type `T` read
+  // or memory-mapped from `istrm`. Returns nullptr if `count * sizeof(T)`
+  // overflows `size_t` or if mapping/reading fails. Falls back to allocating
+  // with `std::max(kArchAlignment, alignof(T))` when memory-mapping cannot
+  // satisfy alignment or fails.
+  template <typename T>
+  ABSL_ATTRIBUTE_ALWAYS_INLINE static MappedFile* absl_nullable MapType(
+      std::istream& istrm, bool memorymap, const std::string& source,
+      size_t count) {
+    return MapRegion(istrm, memorymap, source, count, sizeof(T),
+                     std::max(kArchAlignment, alignof(T)));
+  }
 
   // Returns a MappedFile object that contains the contents of the file referred
   // to by the file descriptor starting from pos with size bytes. If the
@@ -117,10 +127,8 @@ class MappedFile {
   // This is RECOMMENDED FOR INTERNAL USE ONLY as it may change in future
   // releases.
   template <typename T>
-  static MappedFile* AllocateType(size_t count) {
-    ABSL_HARDENING_ASSERT(count <=
-                          std::numeric_limits<size_t>::max() / sizeof(T));
-    return Allocate(sizeof(T) * count, alignof(T));
+  ABSL_ATTRIBUTE_ALWAYS_INLINE static MappedFile* AllocateType(size_t count) {
+    return AllocateElements(count, sizeof(T), alignof(T));
   }
 
   // Creates a MappedFile object pointing to a borrowed reference to data. This
@@ -138,9 +146,34 @@ class MappedFile {
   static constexpr size_t kMaxReadChunk = 256 * 1024 * 1024;  // 256 MB.
 
  private:
+  struct RawConstSpan {
+    const void* data;
+    size_t count;
+  };
+  struct RawMutableSpan {
+    void* data;
+    size_t count;
+  };
+
   explicit MappedFile(const MemoryRegion& region);
 
-  bool is_mmap() const { return region_.mmap != nullptr && region_.size != 0; }
+  static MappedFile* absl_nullable MapRegion(std::istream& istrm,
+                                             bool memorymap,
+                                             const std::string& source,
+                                             size_t count, size_t elem_size,
+                                             size_t align);
+
+  bool is_mmap() const {
+    return region_.ownership == MemoryRegion::Ownership::kMapped;
+  }
+
+  // Out-of-line validation helpers shared by all `AsSpan<T>()`,
+  // `AsMutableSpan<T>()`, and `AllocateType<T>()` instantiations to avoid
+  // duplicating hardening checks in every translation unit.
+  RawConstSpan CheckedSpan(size_t elem_size, size_t align) const;
+  RawMutableSpan CheckedMutableSpan(size_t elem_size, size_t align);
+  static MappedFile* AllocateElements(size_t count, size_t elem_size,
+                                      size_t align);
 
   MemoryRegion region_;
   MappedFile(const MappedFile&) = delete;

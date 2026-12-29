@@ -43,6 +43,7 @@ cc_library(
         "@com_google_absl//absl/base:core_headers",
         "@com_google_absl//absl/log:check",
         "@com_google_absl//absl/numeric:bits",
+        "@com_google_absl//absl/types:span",
     ],
 )
 
@@ -64,8 +65,10 @@ cc_library(
         "//openfst/lib:file-util",
         "//openfst/lib:lib_lite",
         "//openfst/lib:util",
+        "@com_google_absl//absl/base:core_headers",
         "@com_google_absl//absl/log",
         "@com_google_absl//absl/log:check",
+        "@com_google_absl//absl/types:span",
     ],
 )
 
@@ -85,7 +88,6 @@ cc_library(
     hdrs = ["louds-tree.h"],
     deps = [
         ":bitmap-index",
-        "@com_google_absl//absl/memory",
         "@com_google_absl//absl/types:span",
     ],
 )
@@ -96,6 +98,7 @@ cc_test(
     data = [":testdata/earnest.mod"],
     linkstatic = True,
     deps = [
+        ":bitmap-index",
         ":ngram-fst",
         "//openfst/compat:file_path",
         "//openfst/lib",
@@ -103,10 +106,12 @@ cc_test(
         "//openfst/lib:util",
         "//openfst/lib:weight",
         "//openfst/test:test_main",
+        "@com_google_absl//absl/base:config",
         "@com_google_absl//absl/base:no_destructor",
         "@com_google_absl//absl/flags:flag",
         "@com_google_absl//absl/flags:reflection",
         "@com_google_absl//absl/log:die_if_null",
+        "@com_google_absl//absl/types:span",
         "@com_google_googletest//:gtest",
     ],
 )
@@ -139,11 +144,13 @@ cc_test(
     deps = [
         ":bitmap-index",
         "//openfst/test:test_main",
+        "@com_google_absl//absl/base:config",
         "@com_google_absl//absl/flags:flag",
         "@com_google_absl//absl/log:check",
         "@com_google_absl//absl/memory",
         "@com_google_absl//absl/random",
         "@com_google_absl//absl/strings",
+        "@com_google_absl//absl/types:span",
         "@com_google_benchmark//:benchmark",
         "@com_google_googletest//:gtest",
     ],
