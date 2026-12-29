@@ -26,8 +26,10 @@ target_link_libraries(
   fstlinearscript
   PUBLIC fst
          fstscript
+         absl::core_headers
          absl::log
          absl::flags
+         absl::span
          absl::strings
 )
 
@@ -47,8 +49,12 @@ target_link_libraries(fstlinear_classifier_fst PUBLIC fst)
 
 if(OPENFST_ENABLE_BIN)
   add_library(fstlinear-main STATIC fstlinear-main.cc)
-  target_link_libraries(fstlinear-main PUBLIC fstlinearscript absl::flags
-                                              absl::log
+  target_link_libraries(
+    fstlinear-main
+    PUBLIC fstlinearscript
+           absl::flags
+           absl::log
+           absl::span
   )
 
   add_executable(fstlinear fstlinear.cc)

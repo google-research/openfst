@@ -32,8 +32,10 @@ target_link_libraries(
   fstngram
   PUBLIC fst
          absl::base
+         absl::core_headers
          absl::log
          absl::memory
+         absl::span
 )
 
 openfst_install(

@@ -264,14 +264,89 @@ TEST_F(MappedFileTest, EmptyAndBorrowedSpans) {
   EXPECT_TRUE(empty->AsSpan<uint64_t>().empty());
   EXPECT_TRUE(empty->AsMutableSpan<uint64_t>().empty());
 
-  char buf[4] = {'a', 'b', 'c', 'd'};
-  auto borrowed = absl::WrapUnique(MappedFile::Borrow(buf + 1));
+  auto empty_borrowed = absl::WrapUnique(MappedFile::Borrow({}));
+  ASSERT_NE(empty_borrowed, nullptr);
+  EXPECT_EQ(empty_borrowed->data(), nullptr);
+  EXPECT_EQ(empty_borrowed->size(), 0);
+  EXPECT_TRUE(empty_borrowed->AsSpan<char>().empty());
+  EXPECT_TRUE(empty_borrowed->AsSpan<uint64_t>().empty());
+
+  const uint32_t values[2] = {10, 20};
+  auto borrowed = absl::WrapUnique(MappedFile::Borrow(absl::MakeConstSpan(
+      reinterpret_cast<const std::byte*>(values), sizeof(values))));
   ASSERT_NE(borrowed, nullptr);
-  EXPECT_EQ(borrowed->size(), 0);
-  EXPECT_TRUE(borrowed->AsSpan<char>().empty());
-  EXPECT_TRUE(borrowed->AsMutableSpan<char>().empty());
-  EXPECT_TRUE(borrowed->AsSpan<uint64_t>().empty());
-  EXPECT_TRUE(borrowed->AsMutableSpan<uint64_t>().empty());
+  EXPECT_EQ(borrowed->data(), values);
+  EXPECT_EQ(borrowed->size(), sizeof(values));
+  EXPECT_EQ(borrowed->AsSpan<std::byte>().size(), sizeof(values));
+  const absl::Span<const uint32_t> typed = borrowed->AsSpan<uint32_t>();
+  ASSERT_EQ(typed.size(), 2);
+  EXPECT_EQ(typed[0], 10);
+  EXPECT_EQ(typed[1], 20);
+
+  const char buf[4] = {'a', 'b', 'c', 'd'};
+  auto sub_borrowed = absl::WrapUnique(MappedFile::Borrow(
+      absl::MakeConstSpan(reinterpret_cast<const std::byte*>(buf + 1), 3)));
+  ASSERT_NE(sub_borrowed, nullptr);
+  EXPECT_EQ(sub_borrowed->data(), buf + 1);
+  EXPECT_EQ(sub_borrowed->size(), 3);
+  const absl::Span<const char> chars = sub_borrowed->AsSpan<char>();
+  ASSERT_EQ(chars.size(), 3);
+  EXPECT_EQ(std::string(chars.data(), chars.size()), "bcd");
+}
+
+TEST_F(MappedFileTest, MapTypeReadsTypedElementsFromStream) {
+  const uint64_t values[3] = {10, 20, 30};
+  const std::string raw(reinterpret_cast<const char*>(values), sizeof(values));
+  std::istringstream istr(raw);
+  auto m = absl::WrapUnique(
+      MappedFile::MapType<uint64_t>(istr, /*memorymap=*/false, "", 3));
+  ASSERT_NE(m, nullptr);
+  const absl::Span<const uint64_t> span = m->AsSpan<uint64_t>();
+  ASSERT_EQ(span.size(), 3);
+  EXPECT_EQ(span[0], 10);
+  EXPECT_EQ(span[1], 20);
+  EXPECT_EQ(span[2], 30);
+}
+
+TEST_F(MappedFileTest, MapTypeZeroCountReturnsEmptyMappedFile) {
+  file::FileInStream input_stream(filename_);
+  ASSERT_TRUE(input_stream);
+  auto m = absl::WrapUnique(MappedFile::MapType<uint64_t>(
+      input_stream, /*memorymap=*/true, filename_, 0));
+  ASSERT_NE(m, nullptr);
+  EXPECT_EQ(m->size(), 0);
+  EXPECT_TRUE(m->AsSpan<uint64_t>().empty());
+}
+
+TEST_F(MappedFileTest, MapTypeOverAlignedFallsBackToAlignedAllocation) {
+  struct alignas(32) AlignedBlock {
+    uint64_t a;
+    uint64_t b;
+    uint64_t c;
+    uint64_t d;
+  };
+  static_assert(sizeof(AlignedBlock) == 32);
+  static_assert(alignof(AlignedBlock) == 32);
+
+  // An offset aligned to 16 but not 32 must fall back to an aligned allocation
+  // so AsSpan<AlignedBlock>() succeeds.
+  file::FileInStream input_stream(filename_);
+  ASSERT_TRUE(input_stream);
+  ASSERT_TRUE(input_stream.seekg(16));
+  auto m = absl::WrapUnique(MappedFile::MapType<AlignedBlock>(
+      input_stream, /*memorymap=*/true, filename_, 1));
+  ASSERT_NE(m, nullptr);
+  EXPECT_EQ(reinterpret_cast<uintptr_t>(m->data()) % alignof(AlignedBlock), 0);
+  EXPECT_EQ(m->AsSpan<AlignedBlock>().size(), 1);
+}
+
+TEST_F(MappedFileTest, MapTypeReturnsNullOnSizeOverflow) {
+  std::istringstream istr;
+  constexpr size_t kOverflowCount =
+      std::numeric_limits<size_t>::max() / sizeof(uint64_t) + 1;
+  EXPECT_EQ(MappedFile::MapType<uint64_t>(istr, /*memorymap=*/false, "",
+                                          kOverflowCount),
+            nullptr);
 }
 
 #if defined(GTEST_HAS_DEATH_TEST) &&                  \
@@ -306,10 +381,28 @@ TEST_F(MappedFileDeathTest, MutableSpanRejectsReadOnlyMapping) {
   EXPECT_DEATH((void)m->AsMutableSpan<uint64_t>(), "");
 }
 
+TEST_F(MappedFileDeathTest, MutableSpanRejectsBorrowedRegion) {
+  const uint64_t values[2] = {1, 2};
+  auto borrowed = absl::WrapUnique(MappedFile::Borrow(absl::MakeConstSpan(
+      reinterpret_cast<const std::byte*>(values), sizeof(values))));
+  ASSERT_NE(borrowed, nullptr);
+  EXPECT_DEATH((void)borrowed->AsMutableSpan<char>(), "");
+  EXPECT_DEATH((void)borrowed->AsMutableSpan<uint64_t>(), "");
+
+  auto empty_borrowed = absl::WrapUnique(MappedFile::Borrow({}));
+  ASSERT_NE(empty_borrowed, nullptr);
+  EXPECT_DEATH((void)empty_borrowed->AsMutableSpan<char>(), "");
+}
+
 TEST_F(MappedFileDeathTest, AllocateTypeRejectsOverflow) {
   constexpr size_t kOverflowCount =
       std::numeric_limits<size_t>::max() / sizeof(uint64_t) + 1;
   EXPECT_DEATH((void)MappedFile::AllocateType<uint64_t>(kOverflowCount), "");
+}
+
+TEST_F(MappedFileDeathTest, AllocateRejectsNonPowerOfTwoAlignment) {
+  EXPECT_DEATH((void)MappedFile::Allocate(16, 0), "");
+  EXPECT_DEATH((void)MappedFile::Allocate(16, 3), "");
 }
 #endif
 

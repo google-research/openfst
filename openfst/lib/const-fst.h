@@ -32,9 +32,12 @@
 #include <ostream>
 #include <string>
 
+#include "absl/base/attributes.h"
 #include "absl/base/dynamic_annotations.h"
+#include "absl/base/macros.h"
 #include "absl/log/log.h"
 #include "absl/strings/string_view.h"
+#include "absl/types/span.h"
 #include "openfst/lib/arc.h"
 #include "openfst/lib/expanded-fst.h"
 #include "openfst/lib/fst-decl.h"
@@ -82,31 +85,35 @@ class ConstFstImpl : public FstImpl<A> {
 
   StateId Start() const { return start_; }
 
-  Weight Final(StateId s) const { return states_[s].final_weight; }
+  Weight Final(StateId s) const { return GetState(s).final_weight; }
 
-  StateId NumStates() const { return nstates_; }
+  StateId NumStates() const { return static_cast<StateId>(states_.size()); }
 
-  size_t NumArcs(StateId s) const { return states_[s].narcs; }
+  size_t NumArcs(StateId s) const { return GetState(s).narcs; }
 
-  size_t NumInputEpsilons(StateId s) const { return states_[s].niepsilons; }
+  size_t NumInputEpsilons(StateId s) const { return GetState(s).niepsilons; }
 
-  size_t NumOutputEpsilons(StateId s) const { return states_[s].noepsilons; }
+  size_t NumOutputEpsilons(StateId s) const { return GetState(s).noepsilons; }
 
   static ConstFstImpl* Read(std::istream& strm, const FstReadOptions& opts);
 
-  const Arc* Arcs(StateId s) const { return arcs_ + states_[s].pos; }
+  absl::Span<const Arc> Arcs(StateId s) const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    const ConstState& state = GetState(s);
+    return arcs_.subspan(state.pos, state.narcs);
+  }
 
   // Provide information needed for generic state iterator.
   void InitStateIterator(StateIteratorData<Arc>* data) const {
     data->base = nullptr;
-    data->nstates = nstates_;
+    data->nstates = NumStates();
   }
 
   // Provide information needed for the generic arc iterator.
   void InitArcIterator(StateId s, ArcIteratorData<Arc>* data) const {
+    const absl::Span<const Arc> arcs = Arcs(s);
     data->base = nullptr;
-    data->arcs = arcs_ + states_[s].pos;
-    data->narcs = states_[s].narcs;
+    data->arcs = arcs.data();
+    data->narcs = arcs.size();
     data->ref_count = nullptr;
   }
 
@@ -130,6 +137,18 @@ class ConstFstImpl : public FstImpl<A> {
     ConstState() : final_weight(Weight::Zero()) {}
   };
 
+  const ConstState& GetState(StateId s) const {
+    // `states_.size()` is bounded by `kMaxStates <= SIZE_MAX / 2`. When
+    // `sizeof(StateId) <= sizeof(size_t)`, negative `s` sign-extends to
+    // `>= SIZE_MAX / 2 + 1`, so `states_[...]` traps both negative and
+    // out-of-range state IDs in a single unsigned bounds check.
+    if constexpr (sizeof(StateId) > sizeof(size_t)) {
+      ABSL_HARDENING_ASSERT(s >= 0 &&
+                            static_cast<uint64_t>(s) < states_.size());
+    }
+    return states_[static_cast<size_t>(s)];
+  }
+
   // Properties always true of this FST class.
   static constexpr uint64_t kStaticProperties = kExpanded;
   // Current unaligned file format version. The unaligned version was added and
@@ -142,10 +161,8 @@ class ConstFstImpl : public FstImpl<A> {
 
   std::unique_ptr<MappedFile> states_region_;  // Mapped file for states.
   std::unique_ptr<MappedFile> arcs_region_;    // Mapped file for arcs.
-  ConstState* states_ = nullptr;               // States representation.
-  Arc* arcs_ = nullptr;                        // Arcs representation.
-  size_t narcs_ = 0;                           // Number of arcs.
-  StateId nstates_ = 0;                        // Number of states.
+  absl::Span<const ConstState> states_;        // States representation.
+  absl::Span<const Arc> arcs_;                 // Arcs representation.
   StateId start_ = kNoStateId;                 // Initial state.
 
   ConstFstImpl(const ConstFstImpl&) = delete;
@@ -163,50 +180,53 @@ ConstFstImpl<Arc, Unsigned>::ConstFstImpl(const Fst<Arc>& fst) {
   SetOutputSymbols(fst.OutputSymbols());
   start_ = fst.Start();
   // Counts states and arcs.
+  constexpr uint64_t kMaxAllocArcs = std::min<uint64_t>(
+      kMaxArcs, std::numeric_limits<size_t>::max() / sizeof(Arc));
   uint64_t nstates = 0;
+  uint64_t narcs = 0;
   for (StateIterator<Fst<Arc>> siter(fst); !siter.Done(); siter.Next()) {
     ++nstates;
-    narcs_ += fst.NumArcs(siter.Value());
+    const size_t state_narcs = fst.NumArcs(siter.Value());
+    if (state_narcs > kMaxAllocArcs - narcs) {
+      FSTERROR() << "ConstFst: Number of arcs exceeds maximum " << kMaxArcs
+                 << " for index type";
+      SetProperties(kError, kError);
+      start_ = kNoStateId;
+      return;
+    }
+    narcs += state_narcs;
   }
-  if (nstates > kMaxStates) {
+  if (nstates > kMaxStates ||
+      nstates > std::numeric_limits<size_t>::max() / sizeof(ConstState)) {
     FSTERROR() << "ConstFst: Number of states " << nstates
                << " exceeds maximum " << kMaxStates << " for state ID type";
     SetProperties(kError, kError);
     start_ = kNoStateId;
-    nstates_ = 0;
-    narcs_ = 0;
     return;
   }
-  if (narcs_ > kMaxArcs) {
-    FSTERROR() << "ConstFst: Number of arcs " << narcs_ << " exceeds maximum "
-               << kMaxArcs << " for index type";
-    SetProperties(kError, kError);
-    start_ = kNoStateId;
-    nstates_ = 0;
-    narcs_ = 0;
-    return;
-  }
-  nstates_ = nstates;
-  states_region_.reset(MappedFile::AllocateType<ConstState>(nstates_));
-  arcs_region_.reset(MappedFile::AllocateType<Arc>(narcs_));
-  states_ = static_cast<ConstState*>(states_region_->mutable_data());
-  arcs_ = static_cast<Arc*>(arcs_region_->mutable_data());
+  states_region_.reset(MappedFile::AllocateType<ConstState>(nstates));
+  arcs_region_.reset(MappedFile::AllocateType<Arc>(narcs));
+  absl::Span<ConstState> states = states_region_->AsMutableSpan<ConstState>();
+  absl::Span<Arc> arcs = arcs_region_->AsMutableSpan<Arc>();
   size_t pos = 0;
-  for (StateId s = 0; s < nstates_; ++s) {
-    states_[s].final_weight = fst.Final(s);
-    states_[s].pos = pos;
-    states_[s].narcs = 0;
-    states_[s].niepsilons = 0;
-    states_[s].noepsilons = 0;
+  for (StateId s = 0; s < static_cast<StateId>(nstates); ++s) {
+    ConstState& state = states[s];
+    state.final_weight = fst.Final(s);
+    state.pos = pos;
+    state.narcs = 0;
+    state.niepsilons = 0;
+    state.noepsilons = 0;
     for (ArcIterator<Fst<Arc>> aiter(fst, s); !aiter.Done(); aiter.Next()) {
       const auto& arc = aiter.Value();
-      ++states_[s].narcs;
-      if (arc.ilabel == 0) ++states_[s].niepsilons;
-      if (arc.olabel == 0) ++states_[s].noepsilons;
-      arcs_[pos] = arc;
+      ++state.narcs;
+      if (arc.ilabel == 0) ++state.niepsilons;
+      if (arc.olabel == 0) ++state.noepsilons;
+      arcs[pos] = arc;
       ++pos;
     }
   }
+  states_ = states;
+  arcs_ = arcs;
   const auto props =
       fst.Properties(kMutable, false)
           ? fst.Properties(kCopyProperties, true)
@@ -228,12 +248,17 @@ ConstFstImpl<Arc, Unsigned>* ConstFstImpl<Arc, Unsigned>::Read(
                << opts.source;
     return nullptr;
   }
-  impl->nstates_ = hdr.NumStates();
+  const StateId nstates = hdr.NumStates();
+  if (static_cast<uint64_t>(nstates) >
+      std::numeric_limits<size_t>::max() / sizeof(ConstState)) {
+    LOG(ERROR) << "ConstFst::Read: States byte size overflow for "
+               << opts.source;
+    return nullptr;
+  }
   if (hdr.Start() != kNoStateId &&
-      (hdr.Start() < 0 || hdr.Start() >= impl->nstates_)) {
+      (hdr.Start() < 0 || hdr.Start() >= nstates)) {
     LOG(ERROR) << "ConstFst::Read: Invalid start state " << hdr.Start()
-               << " for FST with " << impl->nstates_
-               << " states: " << opts.source;
+               << " for FST with " << nstates << " states: " << opts.source;
     return nullptr;
   }
   impl->start_ = hdr.Start();
@@ -242,7 +267,11 @@ ConstFstImpl<Arc, Unsigned>* ConstFstImpl<Arc, Unsigned>::Read(
                << " > " << kMaxArcs << " for " << opts.source;
     return nullptr;
   }
-  impl->narcs_ = hdr.NumArcs();
+  const uint64_t narcs = hdr.NumArcs();
+  if (narcs > std::numeric_limits<size_t>::max() / sizeof(Arc)) {
+    LOG(ERROR) << "ConstFst::Read: Arcs byte size overflow for " << opts.source;
+    return nullptr;
+  }
   // Ensures compatibility.
   if (hdr.Version() == kAlignedFileVersion) {
     hdr.SetFlags(hdr.GetFlags() | FstHeader::IS_ALIGNED);
@@ -251,32 +280,32 @@ ConstFstImpl<Arc, Unsigned>* ConstFstImpl<Arc, Unsigned>::Read(
     LOG(ERROR) << "ConstFst::Read: Alignment failed: " << opts.source;
     return nullptr;
   }
-  size_t b = impl->nstates_ * sizeof(ConstState);
-  impl->states_region_.reset(
-      MappedFile::Map(strm, opts.mode == FstReadOptions::MAP, opts.source, b));
+  impl->states_region_.reset(MappedFile::MapType<ConstState>(
+      strm, opts.mode == FstReadOptions::MAP, opts.source,
+      static_cast<size_t>(nstates)));
   if (!strm || !impl->states_region_) {
     LOG(ERROR) << "ConstFst::Read: Read failed: " << opts.source;
     return nullptr;
   }
-  impl->states_ =
-      static_cast<ConstState*>(impl->states_region_->mutable_data());
+  impl->states_ = impl->states_region_->template AsSpan<ConstState>();
   if ((hdr.GetFlags() & FstHeader::IS_ALIGNED) && !AlignInput(strm)) {
     LOG(ERROR) << "ConstFst::Read: Alignment failed: " << opts.source;
     return nullptr;
   }
-  b = impl->narcs_ * sizeof(Arc);
   impl->arcs_region_.reset(
-      MappedFile::Map(strm, opts.mode == FstReadOptions::MAP, opts.source, b));
+      MappedFile::MapType<Arc>(strm, opts.mode == FstReadOptions::MAP,
+                               opts.source, static_cast<size_t>(narcs)));
   if (!strm || !impl->arcs_region_) {
     LOG(ERROR) << "ConstFst::Read: Read failed: " << opts.source;
     return nullptr;
   }
-  impl->arcs_ = static_cast<Arc*>(impl->arcs_region_->mutable_data());
+  impl->arcs_ = impl->arcs_region_->template AsSpan<Arc>();
 
   // Check states.
-  for (StateId s = 0; s < impl->nstates_; ++s) {
-    if (impl->states_[s].pos > impl->narcs_ ||
-        impl->states_[s].narcs > impl->narcs_ - impl->states_[s].pos) {
+  for (StateId s = 0; s < nstates; ++s) {
+    const ConstState& state = impl->states_[s];
+    if (state.pos > impl->arcs_.size() ||
+        state.narcs > impl->arcs_.size() - state.pos) {
       LOG(ERROR) << "ConstFst::Read: state " << s
                  << " arc range out of bounds: " << opts.source;
       return nullptr;
@@ -285,8 +314,8 @@ ConstFstImpl<Arc, Unsigned>* ConstFstImpl<Arc, Unsigned>::Read(
   if (opts.verify) {
     StateId max_next_state = std::numeric_limits<StateId>::min();
     StateId min_next_state = std::numeric_limits<StateId>::max();
-    for (size_t i = 0; i < impl->narcs_; ++i) {
-      const StateId nextstate = impl->arcs_[i].nextstate;
+    for (const Arc& arc : impl->arcs_) {
+      const StateId nextstate = arc.nextstate;
       if (nextstate == kNoStateId) {
         LOG(ERROR) << "ConstFst::Read: Disallowed next state: " << kNoStateId;
         return nullptr;
@@ -294,16 +323,15 @@ ConstFstImpl<Arc, Unsigned>* ConstFstImpl<Arc, Unsigned>::Read(
       max_next_state = std::max(nextstate, max_next_state);
       min_next_state = std::min(nextstate, min_next_state);
     }
-    if (impl->narcs_ > 0) {
+    if (!impl->arcs_.empty()) {
       if (min_next_state < 0) {
         LOG(ERROR) << "ConstFst::Read: Next state is negative: "
                    << min_next_state;
         return nullptr;
       }
-      if (max_next_state >= impl->nstates_) {
+      if (max_next_state >= nstates) {
         LOG(ERROR) << "ConstFst::Read: Next state " << max_next_state
-                   << " is larger than total number of states "
-                   << impl->nstates_;
+                   << " is larger than total number of states " << nstates;
         return nullptr;
       }
     }
@@ -415,8 +443,8 @@ bool ConstFst<Arc, Unsigned>::WriteFst(const FST& fst, std::ostream& strm,
   std::streamoff start_offset = 0;
   bool update_header = true;
   if (const auto* impl = GetImplIfConstFst(fst)) {
-    num_arcs = impl->narcs_;
-    num_states = impl->nstates_;
+    num_arcs = impl->arcs_.size();
+    num_states = impl->states_.size();
     update_header = false;
   } else if (opts.stream_write || (start_offset = strm.tellp()) == -1) {
     // precompute values needed for header when we cannot seek to rewrite it.
@@ -527,11 +555,9 @@ class ArcIterator<ConstFst<Arc, Unsigned>> {
   using StateId = typename Arc::StateId;
 
   ArcIterator(const ConstFst<Arc, Unsigned>& fst, StateId s)
-      : arcs_(fst.GetImpl()->Arcs(s)),
-        narcs_(fst.GetImpl()->NumArcs(s)),
-        i_(0) {}
+      : arcs_(fst.GetImpl()->Arcs(s)), i_(0) {}
 
-  bool Done() const { return i_ >= narcs_; }
+  bool Done() const { return i_ >= arcs_.size(); }
 
   const Arc& Value() const { return arcs_[i_]; }
 
@@ -548,8 +574,7 @@ class ArcIterator<ConstFst<Arc, Unsigned>> {
   void SetFlags(uint8_t, uint8_t) {}
 
  private:
-  const Arc* arcs_;
-  size_t narcs_;
+  absl::Span<const Arc> arcs_;
   size_t i_;
 };
 
