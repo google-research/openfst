@@ -210,7 +210,7 @@ void Prune(MutableFst<Arc>* fst, const PruneOptions<Arc, ArcFilter>& opts =
 
 // Pruning algorithm: this version modifies its input and takes the
 // pruning threshold as an argument. It deletes states and arcs in the
-// FST that do not belong to a successful path whose weight is more
+// FST that do not belong to a successful path whose weight is no more
 // than the weight of the shortest path Times() the provided weight
 // threshold. When the state threshold is not kNoStateId, the output
 // FST is further restricted to have no more than the number of states
@@ -230,7 +230,7 @@ void Prune(MutableFst<Arc>* fst, typename Arc::Weight weight_threshold,
 // Pruning algorithm: this version writes the pruned input FST to an
 // output MutableFst and it takes an options class as an argument. The
 // output FST contains states and arcs that belong to a successful
-// path in the input FST whose weight is more than the weight of the
+// path in the input FST whose weight is no more than the weight of the
 // shortest path Times() the provided weight threshold. When the state
 // threshold is not kNoStateId, the output FST is further restricted
 // to have no more than the number of states in
@@ -348,7 +348,7 @@ void Prune(
 // in opts.state_threshold. Weights must have the path property. The
 // weight of any cycle needs to be bounded; i.e.,
 //
-// Plus(weight, Weight::One()) = Weight::One();
+//   Plus(weight, Weight::One()) == Weight::One()
 template <class Arc>
 void Prune(const Fst<Arc>& ifst, MutableFst<Arc>* ofst,
            typename Arc::Weight weight_threshold,

@@ -1182,8 +1182,9 @@ class DeterminizeFstImpl : public DeterminizeFstImplBase<Arc> {
 // symbols (cf. RmEpsilon).
 //
 // The transducer must be functional. The weights must be (weakly) left
-// divisible (valid for TropicalWeight and LogWeight for instance) and be
-// zero-sum-free if for all a, b: (Plus(a, b) == 0) => a = b = 0.
+// divisible (valid for TropicalWeight and LogWeight for instance) and
+// zero-sum-free (for all a, b: Plus(a, b) == Zero() implies a == Zero() and
+// b == Zero()).
 //
 // Complexity:
 //

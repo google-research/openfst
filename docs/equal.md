@@ -12,7 +12,7 @@ order.
 template <class Arc>
 bool Equal(const Fst<Arc> &fst1,
            const Fst<Arc> &fst2,
-           double delta = kDelta);
+           float delta = kDelta);
 ```
 
 ```bash

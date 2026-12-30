@@ -16,34 +16,36 @@ A list of available arc mappers and instructions on how to create them are given
 
 ```cpp
 template <class Arc, class ArcMapper>
-ArcMap(MutableFst<Arc> *fst, ArcMapper *mapper);
+void ArcMap(MutableFst<Arc> *fst, ArcMapper *mapper);
 ```
 
 ```cpp
 template <class Arc, class ArcMapper>
-ArcMap(MutableFst<Arc> *fst, ArcMapper mapper);
+void ArcMap(MutableFst<Arc> *fst, ArcMapper mapper);
 ```
 
 ```cpp
-template <class Arc, class ArcMapper>
-ArcMap(const Fst<Arc> &ifst, MutableFst<Arc> *ofst, ArcMapper *mapper);
+template <class FromArc, class ToArc, class ArcMapper>
+void ArcMap(const Fst<FromArc> &ifst, MutableFst<ToArc> *ofst, ArcMapper *mapper);
 ```
 
 ```cpp
-template <class Arc, class ArcMapper>
-ArcMap(const Fst<Arc> &ifst, MutableFst<Arc> *ofst, ArcMapper mapper);
+template <class FromArc, class ToArc, class ArcMapper>
+void ArcMap(const Fst<FromArc> &ifst, MutableFst<ToArc> *ofst, ArcMapper mapper);
 ```
 
 ```cpp
-template <class Arc, class ArcMapper> ArcMapFst<Arc>::
-ArcMapFst(const Fst<A> &fst, ArcMapper *mapper);
+template <class FromArc, class ToArc, class ArcMapper>
+ArcMapFst<FromArc, ToArc, ArcMapper>::ArcMapFst(const Fst<FromArc> &fst,
+                                                ArcMapper *mapper);
 ```
 
 [`ArcMapFst`](https://www.openfst.org/doxygen/fst/html/classfst_1_1ArcMapFst.html)
 
 ```cpp
-template <class Arc, class ArcMapper> ArcMapFst<Arc>::
-ArcMapFst(const Fst<A> &fst, const ArcMapper &mapper);
+template <class FromArc, class ToArc, class ArcMapper>
+ArcMapFst<FromArc, ToArc, ArcMapper>::ArcMapFst(const Fst<FromArc> &fst,
+                                                const ArcMapper &mapper);
 ```
 
 ```bash
@@ -96,8 +98,8 @@ $c$ = cost of processing one arc by the mapper and $m$ = total memory usage
 for the mapper. Constant time and space to visit an input state or arc is
 assumed and exclusive of [caching](advanced_usage.md#caching).
 
-For instance in the case of `RmWeightMapper`, we have $c = O(1)$ and $m =
-O(1)$.
+For instance in the case of `RmWeightMapper`, we have $c = O(1)$ and
+$m = O(1)$.
 
 ## See Also
 

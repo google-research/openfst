@@ -590,7 +590,7 @@ void Disambiguator<Arc>::RemoveAmbiguities(MutableFst<Arc>* ofst) {
 // property that there are not two distinct paths from the initial state to a
 // final state with the same input labeling.
 //
-// The weights must be (weakly) left divisible (valid for Tropical and
+// The weights must be (weakly) left divisible (valid for TropicalWeight and
 // LogWeight).
 //
 // Complexity:

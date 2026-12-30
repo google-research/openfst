@@ -39,7 +39,7 @@ enum ReweightType { REWEIGHT_TO_INITIAL, REWEIGHT_TO_FINAL };
 //
 // An arc of weight w, with an origin state of potential p and destination state
 // of potential q, is reweighted by p^-1 \otimes (w \otimes q) when reweighting
-// torwards the initial state, and by (p \otimes w) \otimes q^-1 when
+// towards the initial state, and by (p \otimes w) \otimes q^-1 when
 // reweighting towards the final states.
 template <class Arc>
 void Reweight(MutableFst<Arc>* fst,

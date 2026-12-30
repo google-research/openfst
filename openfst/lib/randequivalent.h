@@ -134,9 +134,9 @@ bool RandEquivalent(const Fst<Arc>& fst1, const Fst<Arc>& fst2, int32_t npath,
   }
 }
 
-// Tests if two FSTs are equivalent by randomly generating a nnpath paths
-// (no longer than the path_length) using a user-specified seed, optionally
-// indicating an error setting an optional error argument to true.
+// Tests if two FSTs are equivalent by randomly generating npath paths
+// (no longer than max_length) using a user-specified bit generator, optionally
+// indicating an error by setting an optional error argument to true.
 template <class Arc>
 bool RandEquivalent(const Fst<Arc>& fst1, const Fst<Arc>& fst2, int32_t npath,
                     absl::BitGenRef bit_gen, float delta = kDelta,

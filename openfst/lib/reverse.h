@@ -15,7 +15,7 @@
 // See www.openfst.org for extensive documentation on this weighted
 // finite-state transducer library.
 //
-// Functions and classes to sort arcs in an FST.
+// Functions and classes to reverse an FST.
 
 #ifndef OPENFST_LIB_REVERSE_H_
 #define OPENFST_LIB_REVERSE_H_

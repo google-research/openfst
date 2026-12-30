@@ -118,7 +118,7 @@ inline constexpr uint8_t kPushRemoveCommonAffix = 0x08;
 // by pushing weights and/or labels (as determined by the ptype argument)
 // towards the initial state or final states (as determined by the rtype
 // template parameter). The weight type must be left distributive when pushing
-// weights towards the initial state, and right distribution when pushing
+// weights towards the initial state, and right distributive when pushing
 // weights towards the final states.
 template <class Arc, ReweightType rtype>
 void Push(const Fst<Arc>& ifst, MutableFst<Arc>* ofst, uint8_t ptype,

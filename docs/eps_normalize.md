@@ -4,9 +4,9 @@
 
 Returns an [equivalent](glossary.md#equivalent) FST that is epsilon-normalized.
 An acceptor is epsilon-normalized if it is [epsilon-removed](rm_epsilon.md). A
-transducer is input epsilon-normalized if additionally if on each path any
-epsilon input label follows all non-epsilon input labels. Output
-epsilon-normalized is defined similarly.
+transducer is input epsilon-normalized if additionally on each path any epsilon
+input label follows all non-epsilon input labels. Output epsilon-normalized is
+defined similarly.
 
 The input FST needs to be [functional](glossary.md#functional).
 
@@ -17,8 +17,9 @@ enum EpsNormalizeType { EPS_NORM_INPUT, EPS_NORM_OUTPUT };
 ```
 
 ```cpp
-template<class Arc>
-void EpsNormalize(const Fst<Arc> &ifst, MutableFst<Arc> *ofst, EpsNormalizeType type);
+template <class Arc>
+void EpsNormalize(const Fst<Arc> &ifst, MutableFst<Arc> *ofst,
+                  EpsNormalizeType type = EPS_NORM_INPUT);
 ```
 
 ```bash
@@ -37,7 +38,7 @@ fstepsnormalize [--opts] a.fst out.fst
 ![Result of EpsNormalize(A).](images/epsnormalize2.jpg)
 
 ```bash
-Epsnormalize(A, &B, EPS_NORM_INPUT);
+EpsNormalize(A, &B, EPS_NORM_INPUT);
 fstepsnormalize a.fst out.fst
 ```
 
@@ -47,7 +48,6 @@ TBA
 
 ## References
 
-*   Mehryar Mohri. [Generic epsilon-removal and input epsilon-normalization
-    algorithms for weighted
-    transducers](http://www.cs.nyu.edu/~mohri/postscript/ijfcs.ps),
+*   Mehryar Mohri.
+    [Generic epsilon-removal and input epsilon-normalization algorithms for weighted transducers](http://www.cs.nyu.edu/~mohri/postscript/ijfcs.ps),
     *International Journal of Computer Science*, 13(1): 129-143, 2002.

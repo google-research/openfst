@@ -12,7 +12,7 @@ strings with the same weights.
 template <class Arc>
 bool Equivalent(const Fst<Arc> &fst1,
                 const Fst<Arc> &fst2,
-                double delta = kDelta);
+                float delta = kDelta);
 ```
 
 ```bash

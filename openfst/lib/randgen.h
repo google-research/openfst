@@ -85,9 +85,7 @@ class UniformArcSelector {
 
 // Randomly selects a transition w.r.t. the weights treated as negative log
 // probabilities after normalizing for the total weight leaving the state. Zero
-// transitions are disregarded. It assumed that Arc::Weight::Value() accesses
-// the floating point representation of the weight. This class is not
-// thread-safe.
+// transitions are disregarded. This class is not thread-safe.
 template <class Arc>
 class LogProbArcSelector {
  public:
@@ -561,7 +559,7 @@ class RandGenFstImpl : public CacheImpl<ToArc> {
 }  // namespace internal
 
 // FST class to randomly generate paths through an FST, with details controlled
-// by RandGenOptionsFst. Output format is a tree weighted by the path count.
+// by RandGenFstOptions. Output format is a tree weighted by the path count.
 template <class FromArc, class ToArc, class Sampler>
 class RandGenFst
     : public ImplToFst<internal::RandGenFstImpl<FromArc, ToArc, Sampler>> {

@@ -15,10 +15,12 @@ state reordered so that [Equal(A, B)](equal.md) is true.
 template <class Arc>
 bool Isomorphic(const Fst<Arc> &fst1,
                 const Fst<Arc> &fst2,
-                double delta = kDelta);
+                float delta = kDelta);
 ```
 
-fstisomorphic a.fst b.fst |
+```bash
+fstisomorphic a.fst b.fst
+```
 
 ## Examples
 

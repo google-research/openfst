@@ -47,7 +47,7 @@ fstrmepsilon a.fst out.fst
 
 `RmEpsilon:`
 
-*   TIme:
+*   Time:
 
 *   Unweighted: $O(V^2 + V E)$
 
@@ -63,7 +63,7 @@ where $V$ = # of states and $E$ = # of arcs.
 
 `RmEpsilonFst:`
 
-*   TIme:
+*   Time:
 
 *   Unweighted: $O(v^2 + v e)$
 
@@ -82,7 +82,6 @@ efficient usage.
 
 ## References
 
-*   Mehryar Mohri. [Generic Epsilon-Removal and Input Epsilon-Normalization
-    Algorithms for Weighted
-    Transducers](http://www.cs.nyu.edu/~mohri/postscript/ijfcs.ps),
+*   Mehryar Mohri.
+    [Generic Epsilon-Removal and Input Epsilon-Normalization Algorithms for Weighted Transducers](http://www.cs.nyu.edu/~mohri/postscript/ijfcs.ps),
     *International Journal of Computer Science*, 13(1):129-143 (2002).

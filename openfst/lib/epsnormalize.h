@@ -39,7 +39,7 @@ enum EpsNormalizeType { EPS_NORM_INPUT, EPS_NORM_OUTPUT };
 
 // Returns an equivalent FST that is epsilon-normalized. An acceptor is
 // epsilon-normalized if it is epsilon-removed. A transducer is input
-// epsilon-normalized if additionally if on each path any epsilon input
+// epsilon-normalized if additionally on each path any epsilon input
 // label follows all non-epsilon input labels. Output epsilon-normalized
 // is defined similarly.
 //
