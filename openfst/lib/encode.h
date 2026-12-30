@@ -358,6 +358,11 @@ bool EncodeTable<Arc>::Write(std::ostream& strm,
 //
 // we will use the encoding table generated during the encode step in the
 // decode, even though the encoding is not complete.
+//
+// Weight requirements: Uses One() and operator==; setting kEncodeWeights
+// additionally uses Zero(), operator!=, and Hash(). Zero(), operator!=,
+// Hash(), and NoWeight() are instantiated at compile time regardless of flags.
+// Serialization uses Read() and Write().
 template <class Arc>
 class EncodeMapper {
   using Label = typename Arc::Label;
@@ -534,6 +539,8 @@ Arc EncodeMapper<Arc>::operator()(const Arc& arc) {
 }
 
 // Complexity: O(E + V).
+//
+// Weight requirements: Same as EncodeMapper.
 template <class Arc>
 inline void Encode(MutableFst<Arc>* fst, EncodeMapper<Arc>* mapper) {
   mapper->SetInputSymbols(fst->InputSymbols());
@@ -541,6 +548,12 @@ inline void Encode(MutableFst<Arc>* fst, EncodeMapper<Arc>* mapper) {
   ArcMap(fst, mapper);
 }
 
+// Reverts the encoding applied by Encode with the corresponding mapper.
+//
+// Weight requirements: Same as EncodeMapper, plus RmFinalEpsilon (requires
+// Times, and additionally Plus when kLeftSemiring is set to merge multiple
+// final-epsilon arcs into a state's final weight; when kLeftSemiring is not
+// set, at most one final-epsilon arc is folded into a non-final state).
 template <class Arc>
 inline void Decode(MutableFst<Arc>* fst, const EncodeMapper<Arc>& mapper) {
   ArcMap(fst, EncodeMapper<Arc>(mapper, DECODE));
@@ -559,6 +572,8 @@ inline void Decode(MutableFst<Arc>* fst, const EncodeMapper<Arc>& mapper) {
 // where e is the number of arcs visited and v is the number of states visited.
 // Constant time and space to visit an input state or arc is assumed and
 // exclusive of caching.
+//
+// Weight requirements: Same as EncodeMapper.
 template <class Arc>
 class EncodeFst : public ArcMapFst<Arc, Arc, EncodeMapper<Arc>> {
   using Base = ArcMapFst<Arc, Arc, EncodeMapper<Arc>>;
@@ -602,6 +617,9 @@ class EncodeFst : public ArcMapFst<Arc, Arc, EncodeMapper<Arc>> {
 //
 // Constant time and space to visit an input state or arc is assumed and
 // exclusive of caching.
+//
+// Weight requirements: Same as EncodeMapper (unlike destructive Decode, does
+// not call RmFinalEpsilon).
 template <class Arc>
 class DecodeFst : public ArcMapFst<Arc, Arc, EncodeMapper<Arc>> {
   using Base = ArcMapFst<Arc, Arc, EncodeMapper<Arc>>;

@@ -47,6 +47,8 @@ namespace fst {
 //
 // where Vi is the number of states, and Ei is the number of arcs, of the ith
 // FST.
+//
+// Weight requirements: Structural only (uses Zero() and operator!=).
 template <class Arc>
 void Concat(MutableFst<Arc>* fst1, const Fst<Arc>& fst2) {
   using StateId = typename Arc::StateId;
@@ -115,6 +117,8 @@ void Concat(RationalFst<Arc>* fst1, const Fst<Arc>& fst2) {
 //
 // where Vi is the number of states, and Ei is the number of arcs, of the ith
 // FST.
+//
+// Weight requirements: Structural only (uses Zero() and operator!=).
 template <class Arc>
 void Concat(const Fst<Arc>& fst1, MutableFst<Arc>* fst2) {
   using StateId = typename Arc::StateId;
@@ -195,6 +199,8 @@ using ConcatFstOptions = RationalFstOptions;
 // where vi is the number of states visited, and ei is the number of arcs
 // visited, of the ith FST. Constant time and space to visit an input state or
 // arc is assumed and exclusive of caching.
+//
+// Weight requirements: Structural only (uses Zero(), One(), and operator!=).
 template <class A>
 class ConcatFst : public RationalFst<A> {
   using Base = RationalFst<A>;

@@ -38,6 +38,7 @@
 #include "openfst/lib/queue.h"
 #include "openfst/lib/reverse.h"
 #include "openfst/lib/shortest-distance.h"
+#include "openfst/lib/util.h"
 #include "openfst/lib/vector-fst.h"
 #include "openfst/lib/weight.h"
 
@@ -445,8 +446,23 @@ void NShortestPath(const Fst<RevArc>& ifst, MutableFst<Arc>* ofst,
 // Disregarding the initial state and initial transitions, The n-shortest paths,
 // in fact, form a tree rooted at the single final state.
 //
-// The weights need to be right distributive and have the path (kPath) property.
-// They need to be left distributive as well for nshortest > 1.
+// Weight requirements: For opts.nshortest == 1, requires a right-distributive
+// path semiring (kRightSemiring and kPath) with bounded cycle weights
+// (Plus(weight, Weight::One()) == Weight::One()), using Plus, Times, Zero(),
+// One(), operator==, operator!=, and Member() (plus NaturalLess for AutoQueue
+// or NaturalShortestFirstQueue). For opts.nshortest > 1, additionally requires
+// kSemiring (kLeftSemiring | kRightSemiring), Reverse(), NaturalLess,
+// ApproxEqual, and NoWeight(). Setting opts.unique to true (with
+// opts.nshortest > 1) runs DeterminizeFst on ReverseArc<Arc>, requiring
+// Divide(..., DIVIDE_LEFT), Quantize(), Hash(), and zero-sum-free weights on
+// ReverseWeight (corresponding to DIVIDE_RIGHT on Weight). The nshortest > 1
+// branch is guarded by `if constexpr ((Weight::Properties() & kSemiring) ==
+// kSemiring)`: right-only path semirings compile for opts.nshortest == 1
+// without instantiating NShortestPath, Reverse, ShortestDistance, or
+// DeterminizeFst (and report kError if called with opts.nshortest > 1). When
+// kSemiring is set, the nshortest > 1 and opts.unique branches (requiring
+// Weight::ReverseWeight to be the same type as Weight) are still instantiated
+// at compile time even when opts.nshortest == 1 and opts.unique is false.
 //
 // For more information, see:
 //
@@ -461,7 +477,6 @@ void ShortestPath(const Fst<Arc>& ifst, MutableFst<Arc>* ofst,
                   const ShortestPathOptions<Arc, Queue, ArcFilter>& opts) {
   using StateId = typename Arc::StateId;
   using Weight = typename Arc::Weight;
-  using RevArc = ReverseArc<Arc>;
   static_assert(IsPath<Weight>::value,
                 "ShortestPath: Weight needs to have the path property and "
                 "be distributive");
@@ -478,45 +493,53 @@ void ShortestPath(const Fst<Arc>& ifst, MutableFst<Arc>* ofst,
     return;
   }
   if (opts.nshortest <= 0) return;
-  if (!opts.has_distance) {
-    ShortestDistance(ifst, distance, opts);
-    if (distance->size() == 1 && !(*distance)[0].Member()) {
-      ofst->SetProperties(kError, kError);
-      return;
+  if constexpr ((Weight::Properties() & kSemiring) == kSemiring) {
+    using RevArc = ReverseArc<Arc>;
+    if (!opts.has_distance) {
+      ShortestDistance(ifst, distance, opts);
+      if (distance->size() == 1 && !(*distance)[0].Member()) {
+        ofst->SetProperties(kError, kError);
+        return;
+      }
     }
-  }
-  // Algorithm works on the reverse of 'fst'; 'distance' is the distance to the
-  // final state in 'rfst', 'ofst' is built as the reverse of the tree of
-  // n-shortest path in 'rfst'.
-  VectorFst<RevArc> rfst;
-  Reverse(ifst, &rfst);
-  auto d = Weight::Zero();
-  for (const auto& arc : GetArcs(rfst, 0)) {
-    const auto state = arc.nextstate - 1;
-    if (state < distance->size()) {
-      d = Plus(d, Times(arc.weight.Reverse(), (*distance)[state]));
+    // Algorithm works on the reverse of 'fst'; 'distance' is the distance to
+    // the final state in 'rfst', 'ofst' is built as the reverse of the tree of
+    // n-shortest path in 'rfst'.
+    VectorFst<RevArc> rfst;
+    Reverse(ifst, &rfst);
+    auto d = Weight::Zero();
+    for (const auto& arc : GetArcs(rfst, 0)) {
+      const auto state = arc.nextstate - 1;
+      if (state < distance->size()) {
+        d = Plus(d, Times(arc.weight.Reverse(), (*distance)[state]));
+      }
     }
-  }
-  if (!opts.unique) {
-    const internal::PrependView<Weight> shifted_distance(d, *distance);
-    internal::NShortestPath(rfst, ofst, shifted_distance, opts.nshortest,
-                            opts.delta, opts.weight_threshold,
-                            opts.state_threshold);
+    if (!opts.unique) {
+      const internal::PrependView<Weight> shifted_distance(d, *distance);
+      internal::NShortestPath(rfst, ofst, shifted_distance, opts.nshortest,
+                              opts.delta, opts.weight_threshold,
+                              opts.state_threshold);
+    } else {
+      // DeterminizeFst requires a std::vector pointer, so we must create a
+      // new vector with the prepended element instead of using PrependView.
+      // This avoids modifying the caller's vector in place.
+      std::vector<Weight> shifted_distance;
+      shifted_distance.reserve(distance->size() + 1);
+      shifted_distance.push_back(d);
+      shifted_distance.insert(shifted_distance.end(), distance->begin(),
+                              distance->end());
+      std::vector<Weight> ddistance;
+      const DeterminizeFstOptions<RevArc> dopts(opts.delta);
+      const DeterminizeFst<RevArc> dfst(rfst, &shifted_distance, &ddistance,
+                                        dopts);
+      internal::NShortestPath(dfst, ofst, ddistance, opts.nshortest, opts.delta,
+                              opts.weight_threshold, opts.state_threshold);
+    }
   } else {
-    // DeterminizeFst requires a std::vector pointer, so we must create a
-    // new vector with the prepended element instead of using PrependView.
-    // This avoids modifying the caller's vector in place.
-    std::vector<Weight> shifted_distance;
-    shifted_distance.reserve(distance->size() + 1);
-    shifted_distance.push_back(d);
-    shifted_distance.insert(shifted_distance.end(), distance->begin(),
-                            distance->end());
-    std::vector<Weight> ddistance;
-    const DeterminizeFstOptions<RevArc> dopts(opts.delta);
-    const DeterminizeFst<RevArc> dfst(rfst, &shifted_distance, &ddistance,
-                                      dopts);
-    internal::NShortestPath(dfst, ofst, ddistance, opts.nshortest, opts.delta,
-                            opts.weight_threshold, opts.state_threshold);
+    FSTERROR() << "ShortestPath: Weight needs to be both left and right "
+                  "distributive (kSemiring) when nshortest > 1: "
+               << Weight::Type();
+    ofst->SetProperties(kError, kError);
   }
 }
 
@@ -528,7 +551,8 @@ void ShortestPath(const Fst<Arc>& ifst, MutableFst<Arc>* ofst,
 // The n-shortest paths are the n-lowest weight paths w.r.t. the natural
 // semiring order. The single path that can be read from the ith of at most n
 // transitions leaving the initial state of the output FST is the ith best path.
-// The weights need to be right distributive and have the path (kPath) property.
+//
+// Weight requirements: Same as the ShortestPathOptions overload above.
 template <class Arc>
 void ShortestPath(const Fst<Arc>& ifst, MutableFst<Arc>* ofst,
                   int32_t nshortest = 1, bool unique = false,

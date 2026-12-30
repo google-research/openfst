@@ -8,9 +8,32 @@ two transitions with the same input label. For this algorithm,
 [epsilon](glossary.md#epsilon) transitions are treated as regular symbols (cf.
 [RmEpsilon](rm_epsilon.md)).
 
-The transducer must be [functional](glossary.md#functional). The weights must be
-(weakly) [left divisible](weight_requirements.md) (valid for TropicalWeight and
-LogWeight for instance) and [zero-sum-free](glossary.md#zero-sum-free).
+The transducer must be [functional](glossary.md#functional).
+
+### Weight requirements
+
+Weights must form a weakly left-divisible
+[left semiring](weight_requirements.md) (`kLeftSemiring`) and be
+[zero-sum-free](glossary.md#zero-sum-free) (e.g., `TropicalWeight` and
+`LogWeight`), using `Plus`, `Times`, `Divide(..., DIVIDE_LEFT)`, `Member()`,
+`Quantize()`, `Hash()`, `Zero()`, `One()`, `operator==`, and `operator!=`.
+Transducers lift weights into `GallicWeight` and factor them with
+`FactorWeightFst` (requiring `Weight::ReverseWeight`, `NoWeight()`, and
+`operator<<` via `FromGallicMapper`).
+
+Setting `DeterminizeOptions::type` (or `DeterminizeFstOptions::type`) to
+`DETERMINIZE_DISAMBIGUATE` requires `kPath`. Setting
+`DeterminizeOptions::weight_threshold` or `DeterminizeOptions::state_threshold`
+additionally requires `kPath`, bounded cycle weights ($1 \oplus w = 1$),
+`NaturalLess`, `ApproxEqual`, `Reverse()`, and `NoWeight()` (via
+[ShortestDistance](shortest_distance.md) and [Prune](prune.md)).
+
+At compile time, the 1- and 2-argument `DeterminizeFst` constructors and
+`Determinize` check `kAcceptor` at runtime and instantiate the transducer
+`GallicWeight` path even for acceptors (only the 4-argument acceptor-only
+`DeterminizeFst(fst, in_dist, out_dist, opts)` constructor avoids it). For
+`kPath` weights, `Determinize` also instantiates `ShortestDistance` and `Prune`
+even when thresholds are unset.
 
 ## Usage
 
@@ -43,7 +66,7 @@ fstdeterminize a.fst out.fst
 ![Result of Determinize(A).](images/determinize2.jpg)
 
 ```bash
-Determinize(&A);
+Determinize(A, &B);
 DeterminizeFst<Arc>(A);
 fstdeterminize a.fst out.fst
 ```
@@ -68,9 +91,9 @@ Epsilons may be added as input labels at the ends of paths when determinizing
 transducers. If input transducer also contains epsilons, this may result in a
 non-deterministic result even when the epsilons are treated as regular symbols.
 The *subsequential label* can be chosen as a non-zero value to avoid this issue
-by passing it as an option
+by passing it as an option.
 
-Non-functional transducers are handled by choosing he determinize type option
+Non-functional transducers are handled by choosing the determinize type option
 (in a variant call to this function/class):
 
 *   FUNCTIONAL: give an error for non-functional input (default)
@@ -80,7 +103,7 @@ Non-functional transducers are handled by choosing he determinize type option
     non-deterministic by the default use of epsilons as the $p$-subsequential
     labels found at the ends of paths. Care should be taken that these
     $p$-subsequential labels ($\mathtt{subsequential\_label}, \dots,
-    \mathtt{subsequential\_label} - p - 1$) do not collide with existing
+    \mathtt{subsequential\_label} + p - 1$) do not collide with existing
     labels.
 *   DISAMBIGUATE: only the shortest path output for each input is retained,
     permissible when the semiring has the

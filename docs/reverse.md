@@ -6,16 +6,22 @@ This operation reverses an FST. If `A` transduces string `x` to `y` with weight
 `a`, then the reverse of `A` transduces the reverse of `x` to the reverse of `y`
 with weight `a.Reverse()`.
 
-Typically, `a` = `a.Reverse()` and `Arc` = `RevArc` (e.g. for `TropicalWeight`
-or `LogWeight`). In general, e.g., when the weights only form a left or right
-semiring, the output arc type must match the input arc type except having the
-[reversed Weight type](weight_requirements.md).
+Typically, `a` = `a.Reverse()` and `FromArc` = `ToArc` (e.g. for
+`TropicalWeight` or `LogWeight`). In general, e.g., when the weights only form a
+left or right semiring, the output arc type must match the input arc type except
+having the [reversed Weight type](weight_requirements.md) (`ReverseWeight` and
+`Reverse()`), together with `Zero()`, `One()`, `operator==`, and `operator!=`.
+When `require_superinitial` is `false` and no superinitial state is created,
+`Reverse` also calls `Times` on `ReverseWeight` to fold the input's final weight
+into the reversed start state's outgoing arcs (`Times` on `ReverseWeight` is
+instantiated at compile time even when `require_superinitial` is `true`).
 
 ## Usage
 
 ```cpp
-template<class Arc, class RevArc>
-void Reverse(const Fst<Arc> &ifst, MutableFst<RevArc> *ofst);
+template <class FromArc, class ToArc>
+void Reverse(const Fst<FromArc> &ifst, MutableFst<ToArc> *ofst,
+             bool require_superinitial = true);
 ```
 
 ```bash
@@ -33,7 +39,7 @@ fstreverse a.fst out.fst
 ![Result of Reverse(A).](images/reverse2.jpg)
 
 ```bash
-Reverse(&A);
+Reverse(A, &B);
 fstreverse a.fst out.fst
 ```
 

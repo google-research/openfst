@@ -29,10 +29,16 @@
 #include "openfst/lib/dfs-visit.h"
 #include "openfst/lib/fst.h"
 #include "openfst/lib/mutable-fst.h"
+#include "openfst/lib/weight.h"
 
 namespace fst {
 
 // Removes final states that have epsilon-only input arcs.
+//
+// Weight requirements: Requires Times, Zero(), operator==, and operator!=;
+// additionally requires Plus when kLeftSemiring is set (merging multiple
+// final-epsilon arcs into a state's final weight; when kLeftSemiring is not
+// set, at most one final-epsilon arc is folded into a non-final state).
 template <class Arc>
 void RmFinalEpsilon(MutableFst<Arc>* fst) {
   using StateId = typename Arc::StateId;
@@ -78,10 +84,15 @@ void RmFinalEpsilon(MutableFst<Arc>* fst) {
         // Sums up all epsilon arcs if the semiring is left distributive.
         // When left distributivity does not hold, at most one arc can be
         // removed.
-        if (arc.ilabel == 0 && arc.olabel == 0 &&
-            (weight == Weight::Zero() ||
-             (Weight::Properties() & kLeftSemiring))) {
-          weight = Plus(Times(arc.weight, fst->Final(arc.nextstate)), weight);
+        if constexpr (Weight::Properties() & kLeftSemiring) {
+          if (arc.ilabel == 0 && arc.olabel == 0) {
+            weight = Plus(Times(arc.weight, fst->Final(arc.nextstate)), weight);
+          } else {
+            arcs.push_back(arc);
+          }
+        } else if (arc.ilabel == 0 && arc.olabel == 0 &&
+                   weight == Weight::Zero()) {
+          weight = Times(arc.weight, fst->Final(arc.nextstate));
         } else {
           arcs.push_back(arc);
         }

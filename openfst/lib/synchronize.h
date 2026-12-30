@@ -319,6 +319,8 @@ class SynchronizeFstImpl : public CacheImpl<Arc> {
 //
 // This class attaches interface to implementation and handles reference
 // counting, delegating most methods to ImplToFst.
+//
+// Weight requirements: Structural only (uses Zero(), One(), and operator!=).
 template <class A>
 class SynchronizeFst : public ImplToFst<internal::SynchronizeFstImpl<A>> {
   using Base = ImplToFst<internal::SynchronizeFstImpl<A>>;
@@ -407,6 +409,8 @@ inline void SynchronizeFst<Arc>::InitStateIterator(
 //
 // Mohri, M. 2003. Edit-distance of weighted automata: General definitions and
 // algorithms. International Journal of Computer Science 14(6): 957-982.
+//
+// Weight requirements: Same as SynchronizeFst.
 template <class Arc>
 void Synchronize(const Fst<Arc>& ifst, MutableFst<Arc>* ofst) {
   // Caches only the last state for fastest copy.

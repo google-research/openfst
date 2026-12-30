@@ -29,7 +29,7 @@ fstinvert a.fst out.fst
 
 ![Input FST A.](images/invert1.jpg)
 
-### A-1:
+### A⁻¹:
 
 ![Result of Invert(A), swapping input and output labels.](images/invert2.jpg)
 

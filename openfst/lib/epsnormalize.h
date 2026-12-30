@@ -39,9 +39,15 @@ enum EpsNormalizeType { EPS_NORM_INPUT, EPS_NORM_OUTPUT };
 
 // Returns an equivalent FST that is epsilon-normalized. An acceptor is
 // epsilon-normalized if it is epsilon-removed. A transducer is input
-// epsilon-normalized if additionally if on each path any epsilon input
+// epsilon-normalized if additionally on each path any epsilon input
 // label follows all non-epsilon input labels. Output epsilon-normalized
 // is defined similarly.
+//
+// Weight requirements: Requires a right semiring (kRightSemiring) that is
+// k-closed on epsilon cycles, along with Plus, Times, ApproxEqual, and
+// Member() (via RmEpsilon), Quantize() and Hash() (via FactorWeightFst), and
+// Weight::ReverseWeight, NoWeight(), and operator<< (via GallicWeight and
+// FromGallicMapper).
 //
 // For more information, see:
 //

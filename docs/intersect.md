@@ -7,9 +7,13 @@ strings that are in both automata are retained in the result.
 
 The two arguments must be [acceptors](glossary.md#acceptor). One of the
 arguments must be [label-sorted](arc_sort.md) (or otherwise support an
-appropriate [matcher](quick_tour.md#matcher)).The weights need to form a
-[commutative semiring](weight_requirements.md) (valid for `TropicalWeight` and
-`LogWeight` for instance).
+appropriate [matcher](quick_tour.md#matcher)). Intersection uses `Times`,
+`Zero()`, `One()`, `operator==`, and `operator!=`. When at least one input is
+unweighted, `kCommutative` is not required; when both inputs are weighted,
+weights must be [commutative](weight_requirements.md) (`kCommutative`, e.g.,
+`TropicalWeight` and `LogWeight`). Unlike delayed `ComposeFst`, neither
+`Intersect` nor `IntersectFst` exposes
+`ComposeFstImplOptions::allow_noncommute`.
 
 Versions of this operation (not all shown here) accept
 [options](advanced_usage.md#operation-options) that allow choosing the
