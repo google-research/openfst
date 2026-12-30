@@ -328,7 +328,7 @@ namespace internal {
 
 // Implementation for the MergeFst class.
 template <class A, class M>
-class MergeFstImpl : public FstImpl<A> {
+class MergeFstImpl final : public FstImpl<A> {
  public:
   typedef A Arc;
   typedef typename A::Label Label;

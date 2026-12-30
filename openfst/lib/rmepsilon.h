@@ -468,7 +468,7 @@ namespace internal {
 
 // Implementation of delayed RmEpsilonFst.
 template <class Arc>
-class RmEpsilonFstImpl : public CacheImpl<Arc> {
+class RmEpsilonFstImpl final : public CacheImpl<Arc> {
  public:
   using StateId = typename Arc::StateId;
   using Weight = typename Arc::Weight;

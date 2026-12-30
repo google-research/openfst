@@ -60,7 +60,7 @@ namespace internal {
 
 // Implementation class for ExpandFst
 template <class Arc>
-class MPdtExpandFstImpl : public CacheImpl<Arc> {
+class MPdtExpandFstImpl final : public CacheImpl<Arc> {
  public:
   using Label = typename Arc::Label;
   using StateId = typename Arc::StateId;

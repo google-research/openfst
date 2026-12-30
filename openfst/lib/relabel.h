@@ -209,7 +209,7 @@ namespace internal {
 // relabel. Arcs are relabeled on the fly and not cached; i.e., each request is
 // recomputed.
 template <class Arc>
-class RelabelFstImpl : public CacheImpl<Arc> {
+class RelabelFstImpl final : public CacheImpl<Arc> {
  public:
   using Label = typename Arc::Label;
   using StateId = typename Arc::StateId;

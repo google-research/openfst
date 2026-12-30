@@ -130,7 +130,7 @@ namespace internal {
 //
 // The resulting type is a new FST implementation.
 template <class FST, class T>
-class AddOnImpl : public FstImpl<typename FST::Arc> {
+class AddOnImpl final : public FstImpl<typename FST::Arc> {
  public:
   using FstType = FST;
   using Arc = typename FST::Arc;

@@ -101,7 +101,7 @@ class ExpanderStateIterator;
 namespace internal {
 
 template <class Expander, class Cache>
-class ExpanderFstImpl : public FstImpl<typename Expander::Arc> {
+class ExpanderFstImpl final : public FstImpl<typename Expander::Arc> {
  public:
   using Arc = typename Expander::Arc;
   using StateId = typename Arc::StateId;

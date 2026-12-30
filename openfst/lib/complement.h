@@ -48,7 +48,7 @@ namespace internal {
 // these states is the ρ-label, the remaining arcs correspond to the input
 // arcs.
 template <class A>
-class ComplementFstImpl : public FstImpl<A> {
+class ComplementFstImpl final : public FstImpl<A> {
  public:
   using Arc = A;
   using Label = typename Arc::Label;

@@ -106,7 +106,7 @@ namespace internal {
 
 // Implementation class for LOUDS based NgramFst interface.
 template <class A>
-class NGramFstImpl : public FstImpl<A> {
+class NGramFstImpl final : public FstImpl<A> {
   using FstImpl<A>::SetInputSymbols;
   using FstImpl<A>::SetOutputSymbols;
   using FstImpl<A>::SetType;

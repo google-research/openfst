@@ -392,7 +392,7 @@ namespace internal {
 
 // Implementation of RandGenFst.
 template <class FromArc, class ToArc, class Sampler>
-class RandGenFstImpl : public CacheImpl<ToArc> {
+class RandGenFstImpl final : public CacheImpl<ToArc> {
  public:
   using FstImpl<ToArc>::SetType;
   using FstImpl<ToArc>::SetProperties;

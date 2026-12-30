@@ -208,7 +208,7 @@ namespace internal {
 
 // Implementation of delayed StateMapFst.
 template <class A, class B, class C>
-class StateMapFstImpl : public CacheImpl<B> {
+class StateMapFstImpl final : public CacheImpl<B> {
  public:
   using Arc = B;
   using StateId = typename Arc::StateId;
