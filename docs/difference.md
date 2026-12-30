@@ -10,7 +10,10 @@ argument must be an unweighted, [epsilon-free](glossary.md#epsilon),
 [deterministic](glossary.md#deterministic) acceptor. The output labels of the
 first acceptor or the input labels of the second acceptor must be
 [sorted](arc_sort.md) (or the FSTs otherwise support appropriate
-[matchers](quick_tour.md#matcher)).
+[matchers](quick_tour.md#matcher)). `Difference` and `DifferenceFst` use
+`Times`, `Zero()`, `One()`, `operator==`, and `operator!=` (via `ComplementFst`
+and `ComposeFst`); because the second input is unweighted, `kCommutative` is not
+required. See [FST Weight Requirements](weight_requirements.md).
 
 ## Usage
 
@@ -41,7 +44,7 @@ fstdifference [--opts] a.fsa b.fsa out.fsa
 
 ![Input FST B.](images/difference2.jpg)
 
-### A - B:
+### A − B:
 
 ![Result of Difference(A, B).](images/difference3.jpg)
 

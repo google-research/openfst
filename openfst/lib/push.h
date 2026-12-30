@@ -42,6 +42,9 @@ namespace fst {
 // Computes the total weight (sum of the weights of all accepting paths) from
 // the output of ShortestDistance, using the shortest distance from the final
 // state when reverse is true and from the initial state otherwise.
+//
+// Weight requirements: Uses Zero(), Plus, and Times (only Zero() when reverse
+// is true).
 template <class Arc>
 typename Arc::Weight ComputeTotalWeight(
     const Fst<Arc>& fst, const std::vector<typename Arc::Weight>& distance,
@@ -61,6 +64,10 @@ typename Arc::Weight ComputeTotalWeight(
 // Divides the weight of every accepting path by a fixed weight. This weight
 // is also divided at the final state if at_final is true and at the initial
 // state otherwise.
+//
+// Weight requirements: Uses Zero(), One(), operator==, and Divide(...,
+// DIVIDE_LEFT) when at_final is false or Divide(..., DIVIDE_RIGHT) when
+// at_final is true.
 template <class Arc>
 void RemoveWeight(MutableFst<Arc>* fst, const typename Arc::Weight& weight,
                   bool at_final) {
@@ -91,8 +98,15 @@ void RemoveWeight(MutableFst<Arc>* fst, const typename Arc::Weight& weight,
 // pushing towards the final state, the same property holds on the reverse
 // machine.
 //
-// Weight needs to be left distributive when pushing towards the initial state
-// and right distributive when pushing towards the final states.
+// Weight requirements: Pushing towards the initial state (REWEIGHT_TO_INITIAL)
+// requires a weakly left-divisible left semiring (kLeftSemiring) that is
+// k-closed on cycles, along with Plus, Times, Divide(..., DIVIDE_LEFT),
+// Reverse(), ApproxEqual, Member(), and NoWeight(). Pushing towards the final
+// states (REWEIGHT_TO_FINAL) requires a weakly right-divisible right semiring
+// (kRightSemiring) that is k-closed on cycles, along with Plus, Times,
+// Divide(..., DIVIDE_RIGHT), ApproxEqual, Member(), and NoWeight() (the
+// 4-argument ShortestDistance call still instantiates Reverse() at compile
+// time).
 template <class Arc>
 void Push(MutableFst<Arc>* fst, ReweightType type = REWEIGHT_TO_INITIAL,
           float delta = kShortestDelta, bool remove_total_weight = false) {
@@ -117,9 +131,15 @@ inline constexpr uint8_t kPushRemoveCommonAffix = 0x08;
 // Pushes the weights and/or labels of the input FST into the output mutable FST
 // by pushing weights and/or labels (as determined by the ptype argument)
 // towards the initial state or final states (as determined by the rtype
-// template parameter). The weight type must be left distributive when pushing
-// weights towards the initial state, and right distribution when pushing
-// weights towards the final states.
+// template parameter).
+//
+// Weight requirements: Same as the destructive Push overload above. Setting
+// kPushLabels (even without kPushWeights) additionally lifts weights into
+// GallicWeight (requiring Weight::ReverseWeight at compile time), runs
+// ShortestDistance and Reweight, and factors with FactorWeightFst (and
+// FromGallicMapper), requiring Quantize(), Hash(), and operator<<. Because
+// ptype is checked at runtime, this GallicWeight path is instantiated at
+// compile time even when kPushLabels is not set.
 template <class Arc, ReweightType rtype>
 void Push(const Fst<Arc>& ifst, MutableFst<Arc>* ofst, uint8_t ptype,
           float delta = kShortestDelta) {

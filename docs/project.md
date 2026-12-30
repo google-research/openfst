@@ -34,7 +34,7 @@ fstproject [--opts] a.fst out.fst
 
 ![Input FST A.](images/project1.jpg)
 
-### π1(A):
+### π₁(A):
 
 ![Result of Project(A, PROJECT_INPUT).](images/project2.jpg)
 
@@ -44,7 +44,7 @@ ProjectFst<Arc>(A, PROJECT_INPUT);
 fstproject a.fst out.fst
 ```
 
-### π2(A):
+### π₂(A):
 
 ![Result of Project(A, PROJECT_OUTPUT).](images/project3.jpg)
 

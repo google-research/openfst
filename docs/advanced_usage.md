@@ -856,8 +856,9 @@ Name         | Description                                                      
 `EditFst<A>` | Wraps an `ExpandedFst` as a `MutableFst`, sharing non-mutated components. | [`EditFst`](https://www.openfst.org/doxygen/fst/html/classfst_1_1EditFst.html)
 
 <a id="fst-types"></a> You can convert to a non-abstract FST Type `F<A>` by
-calling its `F<A>(const Fst<A> &)` constructor from C++ or the `fstconvert
--fst_type=Fname` shell-level command (when there is a file representation).
+calling its `F<A>(const Fst<A> &)` constructor from C++ or the
+`fstconvert -fst_type=Fname` shell-level command (when there is a file
+representation).
 
 ## Look-Ahead Matchers
 
@@ -1038,14 +1039,14 @@ Name                 | Description                                              
 
 `SortedMatcher` expects the underlying FST be sorted on the appropriate side.
 `Find(0)` matches any epsilons on the underlying FST explicitly (as if they were
-any other symbol) but also returns an implicit self-loop (namely `Arc(kNoLabel,
-0, Weight::One(), current_state)` if the `match_type` is `MATCH_INPUT` and
-`Arc(0, kNoLabel, Weight::One(), current_state)` if the `match_type` is
-`MATCH_OUTPUT`); in other words, an epsilon matches at every state without
-moving forward on the matched FST, a natural interpretation. This behavior
-implements epsilon-transition handling in composition, or, more generally, a
-'non-consuming' match as with the `MultiEpsMatcher` (with `kNoLabel` informing
-composition of such a match). A
+any other symbol) but also returns an implicit self-loop (namely
+`Arc(kNoLabel, 0, Weight::One(), current_state)` if the `match_type` is
+`MATCH_INPUT` and `Arc(0, kNoLabel, Weight::One(), current_state)` if the
+`match_type` is `MATCH_OUTPUT`); in other words, an epsilon matches at every
+state without moving forward on the matched FST, a natural interpretation. This
+behavior implements epsilon-transition handling in composition, or, more
+generally, a 'non-consuming' match as with the `MultiEpsMatcher` (with
+`kNoLabel` informing composition of such a match). A
 [composition filter](advanced_usage.md#composition-filters) determines which of
 these epsilon transitions are ultimately accepted. Any matcher used in
 composition and related algorithms must implement these implicit matches for
@@ -1164,9 +1165,10 @@ NaturalLess() {
 };
 ```
 
-An order is *left monotonic* w.r.t a semring iff $a \le b \Rightarrow \forall
-c, c \oplus a \le c \oplus b$ and $c \otimes a \le c \otimes b$; *right
-monotonic* is defined similarly. An order is negative iff $1 \le 0$.
+An order is *left monotonic* w.r.t a semring iff
+$a \le b \Rightarrow \forall c, c \oplus a \le c \oplus b$ and
+$c \otimes a \le c \otimes b$; *right monotonic* is defined similarly. An
+order is negative iff $1 \le 0$.
 
 The natural order is a left (right) monotonic and negative partial order iff the
 semiring is [idempotent](weight_requirements.md) and left (right)
@@ -1452,8 +1454,8 @@ struct SomeStateTuple {
 };
 ```
 
-A specific state tuple is a `ComposeStateTuple` that has data members `StateId
-state_id1`, `StateId state_id2`, and `FilterState filter_state`.
+A specific state tuple is a `ComposeStateTuple` that has data members
+`StateId state_id1`, `StateId state_id2`, and `FilterState filter_state`.
 
 The following state tables are defined in the OpenFst library:
 

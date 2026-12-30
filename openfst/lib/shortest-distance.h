@@ -259,8 +259,12 @@ void ShortestDistanceState<Arc, Queue, ArcFilter,
 // options argument. The distance vector will contain a unique element for
 // which Member() is false if an error was encountered.
 //
-// The weights must must be right distributive and k-closed (i.e., 1 +
-// x + x^2 + ... + x^(k +1) = 1 + x + x^2 + ... + x^k).
+// Weight requirements: Requires a right semiring (kRightSemiring) that is
+// k-closed (i.e., 1 + x + x^2 + ... + x^(k + 1) = 1 + x + x^2 + ... + x^k;
+// not required on acyclic FSTs with TopOrderQueue), along with Plus, Times,
+// ApproxEqual, Member(), and NoWeight(). Setting opts.first_path to true
+// additionally requires kPath. Unlike the 4-argument overload below, this
+// overload does not instantiate Reverse().
 //
 // Complexity:
 //
@@ -283,6 +287,24 @@ void ShortestDistance(
   }
 }
 
+namespace internal {
+
+// Forward shortest distance with AutoQueue and AnyArcFilter, avoiding
+// instantiating Reverse() when only the forward direction is needed.
+template <class Arc>
+void ForwardShortestDistance(const Fst<Arc>& fst,
+                             std::vector<typename Arc::Weight>* distance,
+                             float delta) {
+  using StateId = typename Arc::StateId;
+  AnyArcFilter<Arc> arc_filter;
+  AutoQueue<StateId> state_queue(fst, distance, arc_filter);
+  const ShortestDistanceOptions<Arc, AutoQueue<StateId>, AnyArcFilter<Arc>>
+      opts(&state_queue, arc_filter, kNoStateId, delta);
+  ShortestDistance(fst, distance, opts);
+}
+
+}  // namespace internal
+
 // Shortest-distance algorithm: simplified interface. See above for a version
 // that permits finer control.
 //
@@ -295,8 +317,11 @@ void ShortestDistance(
 // contain a unique element for which Member() is false if an error was
 // encountered.
 //
-// The weights must must be right (left) distributive if reverse is false (true)
-// and k-closed (i.e., 1 + x + x^2 + ... + x^(k +1) = 1 + x + x^2 + ... + x^k).
+// Weight requirements: Same as the ShortestDistanceOptions overload above
+// (with AutoQueue, which also uses NaturalLess on cyclic inputs with kPath).
+// When reverse is true, requires kLeftSemiring (instead of kRightSemiring) and
+// Reverse(). Reverse() is instantiated at compile time even when reverse is
+// false.
 //
 // Arc weights must satisfy the property that the sum of the weights of one or
 // more paths from some state S to T is never Zero(). In particular, arc weights
@@ -317,11 +342,7 @@ void ShortestDistance(const Fst<Arc>& fst,
                       bool reverse = false, float delta = kShortestDelta) {
   using StateId = typename Arc::StateId;
   if (!reverse) {
-    AnyArcFilter<Arc> arc_filter;
-    AutoQueue<StateId> state_queue(fst, distance, arc_filter);
-    const ShortestDistanceOptions<Arc, AutoQueue<StateId>, AnyArcFilter<Arc>>
-        opts(&state_queue, arc_filter, kNoStateId, delta);
-    ShortestDistance(fst, distance, opts);
+    internal::ForwardShortestDistance(fst, distance, delta);
   } else {
     using ReverseArc = ReverseArc<Arc>;
     using ReverseWeight = typename ReverseArc::Weight;
@@ -350,14 +371,18 @@ void ShortestDistance(const Fst<Arc>& fst,
 // Return the sum of the weight of all successful paths in an FST, i.e., the
 // shortest-distance from the initial state to the final states. Returns a
 // weight such that Member() is false if an error was encountered.
+//
+// Weight requirements: Same as the 4-argument overload above; uses
+// kRightSemiring when set (without instantiating Reverse()), otherwise falls
+// back to reverse shortest distance (requiring kLeftSemiring and Reverse()).
 template <class Arc>
 typename Arc::Weight ShortestDistance(const Fst<Arc>& fst,
                                       float delta = kShortestDelta) {
   using StateId = typename Arc::StateId;
   using Weight = typename Arc::Weight;
   std::vector<Weight> distance;
-  if (Weight::Properties() & kRightSemiring) {
-    ShortestDistance(fst, &distance, false, delta);
+  if constexpr (Weight::Properties() & kRightSemiring) {
+    internal::ForwardShortestDistance(fst, &distance, delta);
     if (distance.size() == 1 && !distance[0].Member()) {
       return Arc::Weight::NoWeight();
     }

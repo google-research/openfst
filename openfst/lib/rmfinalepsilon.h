@@ -33,6 +33,11 @@
 namespace fst {
 
 // Removes final states that have epsilon-only input arcs.
+//
+// Weight requirements: Requires Plus and Times at compile time, plus Zero(),
+// operator==, and operator!=. Checks kLeftSemiring when merging a
+// final-epsilon arc into a state whose final weight is not Zero(), skipping
+// the merge if kLeftSemiring is not set.
 template <class Arc>
 void RmFinalEpsilon(MutableFst<Arc>* fst) {
   using StateId = typename Arc::StateId;

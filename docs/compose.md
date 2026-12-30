@@ -8,9 +8,16 @@ then their composition transduces string `x` to `z` with weight $a \otimes b$.
 
 The output labels of the first transducer or the input labels of the second
 transducer must be [sorted](arc_sort.md) (or the FSTs otherwise support
-appropriate [matchers](quick_tour.md#matcher)). The weights need to form a
-[commutative semiring](weight_requirements.md) (valid for `TropicalWeight` and
-`LogWeight` for instance).
+appropriate [matchers](quick_tour.md#matcher)). Composition uses `Times`,
+`Zero()`, `One()`, `operator==`, and `operator!=`. When at least one input is
+unweighted, `kCommutative` is not required; when both inputs are weighted,
+weights must be [commutative](weight_requirements.md) (`kCommutative`, e.g.,
+`TropicalWeight` and `LogWeight`) unless delayed `ComposeFst` is constructed
+with `ComposeFstImplOptions::allow_noncommute` set to `true` (neither
+constructive `Compose` nor `ComposeFstOptions` exposes `allow_noncommute`).
+Lookahead weight pushing (`PushWeightsComposeFilter`) additionally requires
+2-argument `Divide(a, b)` (defaulting `DivideType` to `DIVIDE_ANY`),
+`Quantize()`, and `Hash()`.
 
 Versions of this operation (not all shown here) accept
 [options](advanced_usage.md#operation-options) that allow choosing the
@@ -48,7 +55,7 @@ fstcompose [--opts] a.fst b.fst out.fst
 
 ![Input FST B for Compose operation.](images/compose2.jpg)
 
-### A o B:
+### A ∘ B:
 
 ![Result of Compose(A, B).](images/compose3.jpg)
 

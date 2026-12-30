@@ -52,8 +52,8 @@ semiring <a id="semiring"></a>
     $1$ with the following properties:
     *   $\oplus$: associative, commutative, and has $0$ as its identity.
     *   $\otimes$: associative and has identity $1$, distributes w.r.t.
-        $\oplus$, and has $0$ as an annihilator: $0 \otimes a = a \otimes
-        0 = 0$.
+        $\oplus$, and has $0$ as an annihilator:
+        $0 \otimes a = a \otimes 0 = 0$.
 
 successful path <a id="successful-path"></a>
 :   A path from the initial state to some final state.
@@ -72,5 +72,5 @@ unambiguous <a id="unambiguous"></a>
     input labeling.
 
 zero-sum-free <a id="zero-sum-free"></a>
-:   A semiring is zero-sum-free if $\forall a,b: a \oplus b = 0 \Rightarrow a =
-    b = 0$.
+:   A semiring is zero-sum-free if
+    $\forall a,b: a \oplus b = 0 \Rightarrow a = b = 0$.

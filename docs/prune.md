@@ -3,12 +3,21 @@
 ## Description
 
 This operation deletes states and arcs in the input FST that do not belong to a
-successful path whose weight is no more (w.r.t the natural the natural semiring
-order) than the threshold *t* ⊗-times the weight of the shortest path in the
-input FST.
+successful path whose weight is no more (w.r.t. the natural semiring order) than
+the weight of the shortest path in the input FST ⊗-times the threshold *t* (or
+*t* ⊗-times the shortest path weight when `PruneOptions::threshold_initial` is
+`true`).
 
-Weights need to be commutative and have the path property. Both destructive and
-constructive implementations are available.
+Weights must have the [path property](weight_requirements.md) (`kPath`), bounded
+cycle weights ($1 \oplus w = 1$), `Plus`, `Times`, `Zero()`, `One()`,
+`NaturalLess`, and `ApproxEqual`; commutativity is not required. When
+`PruneOptions::distance` is `nullptr` (the default), `Prune` also computes
+reverse [ShortestDistance](shortest_distance.md), requiring `kLeftSemiring`,
+`Reverse()`, `Member()`, and `NoWeight()` (note that reverse `ShortestDistance`
+is instantiated at compile time even when `PruneOptions::distance` is non-null).
+Both `kLeftSemiring` and `kRightSemiring` are required mathematically for
+monotonicity of `Times` w.r.t. `NaturalLess`. Both destructive and constructive
+implementations are available.
 
 ## Usage
 

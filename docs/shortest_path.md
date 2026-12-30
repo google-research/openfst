@@ -8,15 +8,41 @@ natural semiring order. The single path that can be read from the $i$-th of at
 most $n$ transitions leaving the initial state of the resulting FST is the
 $i$-th shortest path.
 
-The weights need to be right distributive and have the
-[path](weight_requirements.md) property. They also need to be left distributive
-as well for $n$-shortest with $n > 1$ (valid for `TropicalWeight`).
+### Weight requirements
+
+For `nshortest` equal to `1`, the algorithm requires a right-distributive
+[path semiring](weight_requirements.md) (`kRightSemiring` and `kPath`, e.g.,
+`TropicalWeight`) with bounded cycle weights ($1 \oplus w = 1$), using `Plus`,
+`Times`, `Zero()`, `One()`, `operator==`, `operator!=`, and `Member()` (plus
+`NaturalLess` when using `AutoQueue` or `NaturalShortestFirstQueue`).
+
+For `nshortest > 1`, it additionally requires `kSemiring`
+(`kLeftSemiring | kRightSemiring`), `Reverse()`, `NaturalLess`, `ApproxEqual`,
+and `NoWeight()`. Setting `ShortestPathOptions::unique` to `true` with
+`nshortest > 1` invokes `DeterminizeFst` on the reversed FST
+(`ReverseArc<Arc>`), additionally requiring `Divide(..., DIVIDE_LEFT)`,
+`Quantize()`, `Hash()`, and [zero-sum-free](glossary.md#zero-sum-free) weights
+on `ReverseWeight` (corresponding to `DIVIDE_RIGHT` on `Weight`).
+
+The `nshortest > 1` branch is guarded at compile time by
+`(Weight::Properties() & kSemiring) == kSemiring`: right-only path semirings
+compile for `nshortest == 1` without instantiating `internal::NShortestPath`,
+`Reverse`, `ShortestDistance`, or `DeterminizeFst<ReverseArc<Arc>>` (and report
+`kError` if called with `nshortest > 1`). When `kSemiring` is set, those
+branches (including the `unique` requirement that `Weight::ReverseWeight` be the
+same type as `Weight`) are still instantiated at compile time even when
+`nshortest` is `1` and `unique` is `false`.
 
 ## Usage
 
 ```cpp
-template<class Arc>
-void ShortestPath(const Fst<Arc> &ifst, MutableFst<Arc> *ofst, size_t n = 1);
+template <class Arc>
+void ShortestPath(const Fst<Arc> &ifst, MutableFst<Arc> *ofst,
+                  int32_t nshortest = 1, bool unique = false,
+                  bool first_path = false,
+                  typename Arc::Weight weight_threshold = Arc::Weight::Zero(),
+                  typename Arc::StateId state_threshold = kNoStateId,
+                  float delta = kShortestDelta);
 ```
 
 ```bash

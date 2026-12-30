@@ -48,6 +48,8 @@ namespace fst {
 //
 // where Vi is the number of states, and Ei is the number of arcs, in the ith
 // FST.
+//
+// Weight requirements: Structural only (uses One()).
 template <class Arc>
 void Union(MutableFst<Arc>* fst1, const Fst<Arc>& fst2) {
   // Checks for symbol table compatibility.
@@ -134,6 +136,8 @@ using UnionFstOptions = RationalFstOptions;
 // where vi is the number of states visited, and ei is the number of arcs
 // visited, in the ith FST. Constant time and space to visit an input state or
 // arc is assumed and exclusive of caching.
+//
+// Weight requirements: Structural only (uses Zero(), One(), and operator!=).
 template <class A>
 class UnionFst : public RationalFst<A> {
   using Base = RationalFst<A>;

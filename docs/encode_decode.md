@@ -13,14 +13,25 @@ and/or weights as a unique key is performed by an `EncodeMapper` object.
 The `Decode` operation takes as input an encoded FST and the corresponding
 `EncodeMapper` object and reverts the encoding.
 
+Without `kEncodeWeights`, `Encode`, `EncodeFst`, `DecodeFst`, and `EncodeMapper`
+use `One()` and `operator==` at runtime; setting `kEncodeWeights` additionally
+uses `Zero()`, `operator!=`, and `Hash()`. (`Zero()`, `operator!=`, `Hash()`,
+and `NoWeight()` are instantiated at compile time regardless of flags, and
+serializing an `EncodeMapper` uses `Read()` and `Write()`.) Destructive `Decode`
+calls `RmFinalEpsilon`, which requires `Plus` and `Times` at compile time and
+checks `kLeftSemiring` when merging a final-epsilon arc into a state whose final
+weight is not `Zero()`, skipping the merge if `kLeftSemiring` is not set.
+Delayed `DecodeFst` does not call `RmFinalEpsilon`. See
+[FST Weight Requirements](weight_requirements.md).
+
 ## Usage
 
 ### EncodeMapper
 
 ```cpp
-static const uint32 kEncodeLabels      = 0x0001;
-static const uint32 kEncodeWeights     = 0x0002;
-static const uint32 kEncodeFlags       = 0x0003;
+inline constexpr uint8_t kEncodeLabels  = 0x01;
+inline constexpr uint8_t kEncodeWeights = 0x02;
+inline constexpr uint8_t kEncodeFlags   = 0x03;
 ```
 
 ```txt
@@ -29,7 +40,7 @@ enum EncodeType { ENCODE = 1, DECODE = 2 };
 
 ```cpp
 template <class Arc> EncodeMapper<Arc>::
-EncodeMapper(uint32 flags, EncodeType type);
+EncodeMapper(uint8_t flags, EncodeType type);
 ```
 
 [`EncodeMapper`](https://www.openfst.org/doxygen/fst/html/classfst_1_1EncodeMapper.html)
@@ -43,7 +54,7 @@ void Encode(MutableFst<Arc> *fst, EncodeMapper<Arc> *encoder);
 
 ```cpp
 template <class Arc> EncodeFst<Arc>::
-EncodeFst<Arc>(const Fst<Arc> &fst, EncodeMapper<Arc> *encoder);
+EncodeFst(const Fst<Arc> &fst, EncodeMapper<Arc> *encoder);
 ```
 
 [`EncodeFst`](https://www.openfst.org/doxygen/fst/html/classfst_1_1EncodeFst.html)
@@ -57,7 +68,7 @@ void Decode(MutableFst<Arc> *fst, const EncodeMapper<Arc> &encoder);
 
 ```cpp
 template <class Arc> DecodeFst<Arc>::
-DecodeFst<Arc>(const Fst<Arc> &fst, EncodeMapper<Arc> *encoder);
+DecodeFst(const Fst<Arc> &fst, const EncodeMapper<Arc> &encoder);
 ```
 
 [`DecodeFst`](https://www.openfst.org/doxygen/fst/html/classfst_1_1DecodeFst.html)
@@ -122,6 +133,6 @@ where $V$ = # of states, and $E$ = # of transitions in the input FST.
 *   Time: $O(v + e)$
 *   Space: $O(1)$
 
-where $v$ = # of states visited, $e$ = # of arcs visited Constant time and
-to visit an input state or arc is assumed and exclusive of
+where $v$ = # of states visited, $e$ = # of arcs visited. Constant time to
+visit an input state or arc is assumed and exclusive of
 [caching](advanced_usage.md#caching).

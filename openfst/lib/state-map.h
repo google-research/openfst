@@ -98,6 +98,8 @@ namespace fst {
 
 // Maps an arc type A using a mapper function object C, passed by pointer. This
 // version modifies the input FST.
+//
+// Weight requirements: Depend on C; see the individual mapper classes below.
 template <class A, class C>
 void StateMap(MutableFst<A>* fst, C* mapper) {
   if (mapper->InputSymbolsAction() == MAP_CLEAR_SYMBOLS) {
@@ -343,6 +345,8 @@ class StateMapFstImpl : public CacheImpl<B> {
 
 // Maps an arc type A to an arc type B using Mapper function object
 // C. This version is a delayed FST.
+//
+// Weight requirements: Depend on C; see the individual mapper classes below.
 template <class A, class B, class C>
 class StateMapFst : public ImplToFst<internal::StateMapFstImpl<A, B, C>> {
   using Base = ImplToFst<internal::StateMapFstImpl<A, B, C>>;
@@ -410,6 +414,8 @@ class ArcIterator<StateMapFst<A, B, C>>
 // Utility mappers.
 
 // Mapper that returns its input.
+//
+// Weight requirements: Structural only (copies weights unchanged).
 template <class Arc>
 class IdentityStateMapper {
  public:
@@ -453,6 +459,10 @@ class IdentityStateMapper {
   std::optional<ArcIterator<Fst<Arc>>> aiter_;
 };
 
+// Sums weights of arcs with the same input label, output label, and
+// destination state.
+//
+// Weight requirements: Additive monoid (uses Plus).
 template <class Arc>
 class ArcSumMapper {
  public:
@@ -539,6 +549,9 @@ class ArcSumMapper {
   ArcSumMapper& operator=(const ArcSumMapper&) = delete;
 };
 
+// Removes duplicate arcs with identical labels, destination state, and weight.
+//
+// Weight requirements: Structural only (uses operator==).
 template <class Arc>
 class ArcUniqueMapper {
  public:

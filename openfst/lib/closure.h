@@ -41,6 +41,9 @@ namespace fst {
 //   Space: O(V)
 //
 // where V is the number of states.
+//
+// Weight requirements: Structural only (uses Zero() and operator!=;
+// CLOSURE_STAR also uses One()).
 template <class Arc>
 void Closure(MutableFst<Arc>* fst, ClosureType closure_type) {
   using Weight = typename Arc::Weight;
@@ -95,6 +98,8 @@ struct ClosureFstOptions : RationalFstOptions {
 //
 // where v is the number of states visited. Constant time and space to visit an
 // input state or arc is assumed and exclusive of caching.
+//
+// Weight requirements: Structural only (uses Zero(), One(), and operator!=).
 template <class A>
 class ClosureFst : public RationalFst<A> {
   using Base = RationalFst<A>;

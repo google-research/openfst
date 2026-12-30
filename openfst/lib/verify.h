@@ -34,6 +34,9 @@
 namespace fst {
 
 // Verifies that an Fst's contents are sane.
+//
+// Weight requirements: Structural only (uses Member(), Zero(), One(), and
+// operator!=).
 template <class Arc>
 absl::Status VerifyWithStatus(const Fst<Arc>& fst,
                               bool allow_negative_labels = false) {

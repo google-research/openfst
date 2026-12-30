@@ -7,17 +7,35 @@ state (when `reverse` is `false`) or from every state to the final states (when
 `reverse` is `true`). The *shortest distance* from $p$ to $q$ is the
 $\oplus$-sum of the weights of all the paths between $p$ and $q$.
 
-The weights must be right (left) distributive if `reverse` is `false` (`true`)
-and $k$-closed (i.e., $1 \oplus x \oplus x^2 \oplus \dots \oplus x^{k+1} = 1
-\oplus x \oplus x^2 \oplus \dots \oplus x^k$) (valid for non-negative
+### Weight requirements
+
+Weights must form a [right semiring](weight_requirements.md) (`kRightSemiring`)
+when `reverse` is `false`, or a [left semiring](weight_requirements.md)
+(`kLeftSemiring`, also requiring `Reverse()`) when `reverse` is `true`, and must
+be $k$-closed (i.e., $1 \oplus x \oplus x^2 \oplus \dots \oplus x^{k+1} = 1
+\oplus x \oplus x^2 \oplus \dots \oplus x^k$, valid for non-negative
 `TropicalWeight`) or $k$-closed when restricted to the automaton (valid for
-`TropicalWeight` with no negative weight cycles).
+`TropicalWeight` with no negative weight cycles). On acyclic FSTs with
+`TopOrderQueue` (or `AutoQueue`, which selects it), $k$-closure is not
+required.
+
+`ShortestDistance` uses `Plus`, `Times`, `ApproxEqual`, `Member()`, and
+`NoWeight()` (and `NaturalLess` when using `AutoQueue` or
+`NaturalShortestFirstQueue` with `kPath`). Setting
+`ShortestDistanceOptions::first_path` to `true` additionally requires `kPath`.
+
+At compile time, the `ShortestDistanceOptions` overload and the scalar
+`ShortestDistance(fst)` overload (when `kRightSemiring` is set) compile without
+`Reverse()`; the simplified 4-argument overload still instantiates `Reverse()`
+even when `reverse` is `false`.
 
 ## Usage
 
 ```cpp
-template<class Arc>
-void ShortestDistance(const Fst<Arc> &fst, vector<typename Arc::Weight> *distance, bool reverse = false);
+template <class Arc>
+void ShortestDistance(const Fst<Arc> &fst,
+                      std::vector<typename Arc::Weight> *distance,
+                      bool reverse = false, float delta = kShortestDelta);
 ```
 
 ```bash

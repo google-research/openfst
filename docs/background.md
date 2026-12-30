@@ -13,8 +13,8 @@ Berlin-New York, 1988.
 For a survey of weighted automata algorithms see: Mehryar Mohri,
 ["Weighted automata algorithms"](http://www.cs.nyu.edu/~mohri/pub/hwa.pdf). In
 Manfred Droste, Werner Kuich, and Heiko Vogler, editors, Handbook of Weighted
-Automata. Monographs in Theoretical Computer Science, pages 213-254. Springer,
-2009.
+Automata. Monographs in Theoretical Computer Science, pages 213-254.
+Springer, 2009.
 
 For a general discussion on the design of an FST library, see: Mehryar Mohri,
 Fernando C. N. Pereira, and Michael Riley,
@@ -40,12 +40,12 @@ For an overview of the design of the OpenFst Library, see: Cyril Allauzen,
 Michael Riley, Johan Schalkwyk, Wojciech Skut and Mehryar Mohri,
 ["OpenFst: A General and Efficient Weighted Finite-State Transducer Library"](https://cs.nyu.edu/~mohri/pub/fst.pdf),
 *Proceedings of the Twelfth International Conference on Implementation and
-Application of Automata, (CIAA 2007), Lecture Notes in Computer Science*, Vol.
-4783. pp. 11-23. Prague, Czech Republic. Springer.
+Application of Automata, (CIAA 2007), Lecture Notes in Computer Science*,
+Vol. 4783. pp. 11-23. Prague, Czech Republic. Springer.
 
-For a tutorial, see: ["OpenFst: An Open-Source, Weighted Finite-State Transducer
-Library and its Applications to Speech and Language"](hlt_2009_tutorial.md), a
-presentation at NAACL HLT 2009.
+For a tutorial, see:
+["OpenFst: An Open-Source, Weighted Finite-State Transducer Library and its Applications to Speech and Language"](hlt_2009_tutorial.md),
+a presentation at NAACL HLT 2009.
 
 For the tutorial given at SLT 2010, see:
 ["OpenFst: a General and Efficient Weighted Finite-State Transducer Library"](slt_2010_tutorial.md).

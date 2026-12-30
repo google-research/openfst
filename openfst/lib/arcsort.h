@@ -105,6 +105,9 @@ class ArcSortMapper {
 // - Space: O(d)
 //
 // where v = # of states and d = maximum out-degree.
+//
+// Weight requirements: Structural only (copies weights unchanged unless comp
+// inspects them).
 template <class Arc, class Compare>
 void ArcSort(MutableFst<Arc>* fst, Compare comp) {
   ArcSortMapper<Arc, Compare> mapper(*fst, comp);
@@ -130,6 +133,9 @@ using ArcSortFstOptions = CacheOptions;
 // where v = # of states visited, d = maximum out-degree of states visited.
 // Constant time and space to visit an input state is assumed and exclusive of
 // caching.
+//
+// Weight requirements: Structural only (copies weights unchanged unless comp
+// inspects them).
 template <class Arc, class Compare>
 class ArcSortFst : public StateMapFst<Arc, Arc, ArcSortMapper<Arc, Compare>> {
   using StateMapFst<Arc, Arc, ArcSortMapper<Arc, Compare>>::GetImpl;

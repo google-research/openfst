@@ -52,6 +52,16 @@ namespace fst {
 // sharing the same input and output labels as the considered randomly
 // generated path and checks that these two values are within a user-specified
 // delta. Returns optional error value (when FLAGS_error_fatal = false).
+//
+// Weight requirements: Requires kRightSemiring or kLeftSemiring, Plus, Times,
+// ApproxEqual, Member(), NoWeight(), and operator<< (for VLOG diagnostics),
+// plus Reverse() when kRightSemiring is not set. When opts.weighted is false,
+// Compose only composes each input with unweighted projected paths, so
+// kCommutative is not required even if both inputs are weighted; kCommutative
+// is required when opts.weighted is true and RandGen produces weighted paths.
+// When kIdempotent is set, cyclic composed FSTs are evaluated rather than
+// skipped, requiring k-closed weights on cycles. Selector and opts.weighted
+// WeightConvert requirements match RandGen.
 template <class Arc, class ArcSelector>
 bool RandEquivalent(const Fst<Arc>& fst1, const Fst<Arc>& fst2, int32_t npath,
                     const RandGenOptions<ArcSelector>& opts,
@@ -134,9 +144,12 @@ bool RandEquivalent(const Fst<Arc>& fst1, const Fst<Arc>& fst2, int32_t npath,
   }
 }
 
-// Tests if two FSTs are equivalent by randomly generating a nnpath paths
-// (no longer than the path_length) using a user-specified seed, optionally
-// indicating an error setting an optional error argument to true.
+// Tests if two FSTs are equivalent by randomly generating npath paths
+// (no longer than max_length) using a user-specified bit generator, optionally
+// indicating an error by setting an optional error argument to true.
+//
+// Weight requirements: Same as the RandGenOptions overload above (using
+// UniformArcSelector with weighted set to false).
 template <class Arc>
 bool RandEquivalent(const Fst<Arc>& fst1, const Fst<Arc>& fst2, int32_t npath,
                     absl::BitGenRef bit_gen, float delta = kDelta,

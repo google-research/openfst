@@ -86,6 +86,8 @@ class TopOrderVisitor {
 //   Space: O(V + E)
 //
 // where V is the number of states and E is the number of arcs.
+//
+// Weight requirements: Structural only (copies weights unchanged).
 template <class Arc>
 bool TopSort(MutableFst<Arc>* fst) {
   std::vector<typename Arc::StateId> order;

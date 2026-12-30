@@ -590,8 +590,20 @@ void Disambiguator<Arc>::RemoveAmbiguities(MutableFst<Arc>* ofst) {
 // property that there are not two distinct paths from the initial state to a
 // final state with the same input labeling.
 //
-// The weights must be (weakly) left divisible (valid for Tropical and
-// LogWeight).
+// Weight requirements: Requires a weakly left-divisible left semiring
+// (kLeftSemiring, Plus, Times, and Divide(..., DIVIDE_LEFT)), zero-sum-free
+// weights, Member(), Quantize(), and Hash(). On weighted inputs, Disambiguate
+// internally composes the input with itself via ComposeFstOptions without
+// stripping weights, so kCommutative is currently required for weighted
+// inputs. Transducers additionally lift weights into GallicWeight and factor
+// them with FactorWeightFst (requiring Weight::ReverseWeight, NoWeight(), and
+// operator<< via FromGallicMapper); this transducer path is instantiated at
+// compile time even for acceptors via DeterminizeFst. Setting
+// opts.weight_threshold or opts.state_threshold additionally requires kPath,
+// bounded cycle weights (Plus(weight, Weight::One()) == Weight::One()),
+// NaturalLess, ApproxEqual, Reverse(), and NoWeight() (via ShortestDistance
+// and Prune; instantiated at compile time for kPath weights regardless of
+// thresholds).
 //
 // Complexity:
 //
