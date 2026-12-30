@@ -6,13 +6,22 @@ This operation determines if two epsilon-free deterministic weighted acceptors
 are [equivalent](glossary.md#equivalent), that is if they accept the same
 strings with the same weights.
 
+Unweighted acceptors use only `Zero()`, `One()`, and `operator!=` at runtime.
+Weighted acceptors run [Push](push.md) with `REWEIGHT_TO_INITIAL`,
+`QuantizeMapper`, and [Encode](encode_decode.md), requiring a weakly
+left-divisible [left semiring](weight_requirements.md) (`kLeftSemiring`) that is
+$k$-closed on cycles, along with `Plus`, `Times`, `Divide(..., DIVIDE_LEFT)`,
+`Reverse()`, `ApproxEqual`, `Quantize()`, `Hash()`, `Member()`, and
+`NoWeight()`. Because the unweighted check occurs at runtime, the weighted path
+is instantiated at compile time even for unweighted acceptors.
+
 ## Usage
 
 ```cpp
 template <class Arc>
 bool Equivalent(const Fst<Arc> &fst1,
                 const Fst<Arc> &fst2,
-                double delta = kDelta);
+                float delta = kDelta);
 ```
 
 ```bash

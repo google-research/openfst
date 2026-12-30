@@ -24,8 +24,7 @@ usage information.
 
 The following picture depicts a finite state transducer:
 
-![A simple 3-state finite state transducer with symbolic labels (a:x, b:y, c:z)
-and weights.](images/symbolicfst.jpg)
+![A simple 3-state finite state transducer with symbolic labels (a:x, b:y, c:z) and weights.](images/symbolicfst.jpg)
 
 The *initial state* is label 0. There can only be one initial state. The *final
 state* is 2 with final weight of 3.5. Any state with non-infinite final weight
@@ -133,8 +132,7 @@ If the labels are represented as non-negative integers in the text FST, then the
 symbol table files can be omitted. In any case, the internal representation of
 the FST is:
 
-![The same 3-state FST but with integer labels (1:1, 2:2, 3:3) instead of
-symbols.](images/numericfst.jpg)
+![The same 3-state FST but with integer labels (1:1, 2:2, 3:3) instead of symbols.](images/numericfst.jpg)
 
 Once a binary FST is created, it can be used with the other shell-level programs
 (on the [same machine architecture](advanced_usage.md#input-output)). It can be
@@ -226,8 +224,8 @@ $ fstprint --isymbols=isyms.txt --osymbols=osyms.txt binary.fst text.fst
 ```
 
 If the symbol table files are omitted, the FST will be printed with numeric
-labels unless the symbol tables are stored with the FST (e.g., with `fstcompile
---keep_isymbols --keep_osymbols`).
+labels unless the symbol tables are stored with the FST (e.g., with
+`fstcompile --keep_isymbols --keep_osymbols`).
 
 The following command will draw an FST using [Graphviz](http://www.graphviz.org)
 dot format.
@@ -440,6 +438,8 @@ $ fstarcsort --sort_type=ilabel model.fst | fstcompose input.fst - | fstproject 
 
 Click on operation name for additional information.
 
+<!-- mdformat off(keep single-line GFM table for GitHub; b/601698543) -->
+
 Operation                                | Usage                                                                                  | Description
 ---------------------------------------- | -------------------------------------------------------------------------------------- | -----------
 [ArcMap](arc_map.md)                     | `ArcMap(&A, mapper);`                                                                  | transforms arcs in an FST
@@ -449,7 +449,7 @@ Operation                                | Usage                                
 [ArcSort](arc_sort.md)                   | `ArcSort(&A, compare);`                                                                | sorts arcs using compare function object
 &nbsp;                                   | `ArcSortFst<Arc, Compare>(A, compare);`                                                |
 &nbsp;                                   | `fstarcsort [--sort_type=$type] in.fst out.fst`                                        |
-[Closure](closure.md)                    | `Closure(&A, type);`                                                                   | A* = {ε} ∪ A ∪ AA ∪ ....
+[Closure](closure.md)                    | `Closure(&A, type);`                                                                   | A* = {ε} ∪ A ∪ AA ∪ …
 &nbsp;                                   | `ClosureFst<Arc>(A, type);`                                                            |
 &nbsp;                                   | `fstclosure in.fst out.fst`                                                            |
 [Compose](compose.md)                    | `Compose(A, B, &C);`                                                                   | composition of binary relations A and B
@@ -534,6 +534,8 @@ Operation                                | Usage                                
 &nbsp;                                   | `UnionFst<Arc>(A, B);`                                                                 |
 &nbsp;                                   | `fstunion a.fst b.fst out.fst`                                                         |
 [Verify](verify.md)                      | `Verify(A);`                                                                           | tests sanity of FST's contents
+
+<!-- mdformat on -->
 
 ## FST Weights <a id="weights"></a>
 

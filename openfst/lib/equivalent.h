@@ -201,6 +201,14 @@ bool UnweightedEquivalent(const Fst<Arc>& fst1, const Fst<Arc>& fst2,
 //
 //   G(n) is a very slowly growing function that can be approximated
 //        by 4 by all practical purposes.
+//
+// Weight requirements: Unweighted acceptors use only Zero(), One(), and
+// operator!= at runtime. Weighted acceptors run Push with REWEIGHT_TO_INITIAL,
+// QuantizeMapper, and Encode, requiring a weakly left-divisible left semiring
+// (kLeftSemiring) that is k-closed on cycles, along with Plus, Times,
+// Divide(..., DIVIDE_LEFT), Reverse(), ApproxEqual, Quantize(), Hash(),
+// Member(), and NoWeight(). Because the unweighted check is at runtime, the
+// weighted path is instantiated at compile time.
 template <class Arc>
 bool Equivalent(const Fst<Arc>& fst1, const Fst<Arc>& fst2,
                 float delta = kDelta, bool* error = nullptr) {

@@ -82,6 +82,8 @@ class ProjectMapper {
 //   Space: O(1)
 //
 // where V is the number of states and E is the number of arcs.
+//
+// Weight requirements: Structural only (copies weights unchanged).
 template <class Arc>
 inline void Project(const Fst<Arc>& ifst, MutableFst<Arc>* ofst,
                     ProjectType project_type) {
@@ -121,6 +123,8 @@ inline void Project(MutableFst<Arc>* fst, ProjectType project_type) {
 // where v is the number of states visited and e is the number of arcs visited.
 // Constant time and to visit an input state or arc is assumed and exclusive of
 // caching.
+//
+// Weight requirements: Structural only (copies weights unchanged).
 template <class A>
 class ProjectFst : public ArcMapFst<A, A, ProjectMapper<A>> {
   using Base = ArcMapFst<A, A, ProjectMapper<A>>;

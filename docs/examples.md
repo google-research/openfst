@@ -76,8 +76,7 @@ $ fstunion man.fst Mars.fst | fstunion - Martian.fst | fstclosure >lexicon.fst
 produces a finite-state lexicon that transduces zero or more spelled-out word
 sequences into their word tokens:
 
-![A lexicon FST constructed from the union of word FSTs for 'Mars', 'Martian',
-and 'man'.](images/lexicon.jpg)
+![A lexicon FST constructed from the union of word FSTs for 'Mars', 'Martian', and 'man'.](images/lexicon.jpg)
 
 The non-determinism and non-minimality introduced by the construction can be
 removed with:
@@ -124,8 +123,7 @@ $ fstcompose Marsman.fst lexicon_opt.fst | fstproject --project_output | fstrmep
 
 giving:
 
-![The result of composing 'Mars man' with the lexicon, producing a sequence of
-word tokens.](images/tokens.jpg)
+![The result of composing 'Mars man' with the lexicon, producing a sequence of word tokens.](images/tokens.jpg)
 
 Note that our construction of `lexicon.fst` requires that all tokens be
 separated by *exactly* one whitespace character, including at the end of the
@@ -424,8 +422,7 @@ computes the edit distance between the reference and hypothesis according to the
 edit transducer `edit.fst`. The edit transducer for two letters `a` and `b` is
 the flower automaton:
 
-![A flower automaton representing the edit distance transducer for a single
-character substitution/insertion/deletion.](images/edit.jpg)
+![A flower automaton representing the edit distance transducer for a single character substitution/insertion/deletion.](images/edit.jpg)
 
 This counts any substitution (`a:b`, `b:a`), insertion (`<epsilon>:a`,
 `<epsilon>:b`), or deletion as (`a:<epsilon>:a`, `b:<epsilon>`) as 1 edit and

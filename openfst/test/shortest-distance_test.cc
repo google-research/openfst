@@ -22,20 +22,24 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <istream>
 #include <limits>
 #include <memory>
+#include <ostream>
 #include <string>
 #include <vector>
 
 #include "openfst/compat/file_path.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "absl/base/no_destructor.h"
 #include "absl/log/log.h"
 #include "openfst/lib/arc.h"
 #include "openfst/lib/arcfilter.h"
 #include "openfst/lib/float-weight.h"
 #include "openfst/lib/fst.h"
 #include "openfst/lib/queue.h"
+#include "openfst/lib/string-weight.h"
 #include "openfst/lib/vector-fst.h"
 #include "openfst/lib/weight.h"
 #include "openfst/script/fst-class.h"
@@ -312,6 +316,99 @@ TEST(ShortestDistanceStateTest, ExplicitSourceOnStartlessFst) {
   sd_state.ShortestDistance(kNoStateId);
   EXPECT_FALSE(sd_state.Error());
   EXPECT_TRUE(distance.empty());
+}
+
+// Minimal right-only semiring without ReverseWeight or Reverse(), verifying
+// scalar ShortestDistance compiles and runs without instantiating Reverse().
+class RightOnlyWeight {
+ public:
+  RightOnlyWeight() = default;
+  explicit constexpr RightOnlyWeight(float value) : value_(value) {}
+
+  static constexpr RightOnlyWeight Zero() {
+    return RightOnlyWeight(std::numeric_limits<float>::infinity());
+  }
+  static constexpr RightOnlyWeight One() { return RightOnlyWeight(0.0f); }
+  static constexpr RightOnlyWeight NoWeight() {
+    return RightOnlyWeight(std::numeric_limits<float>::quiet_NaN());
+  }
+  static const std::string& Type() {
+    static const absl::NoDestructor<std::string> type("right_only");
+    return *type;
+  }
+  static constexpr uint64_t Properties() {
+    return kRightSemiring | kIdempotent | kPath;
+  }
+
+  float Value() const { return value_; }
+  bool Member() const { return !std::isnan(value_); }
+
+  std::istream& Read(std::istream& strm) {
+    return strm.read(reinterpret_cast<char*>(&value_), sizeof(value_));
+  }
+  std::ostream& Write(std::ostream& strm) const {
+    return strm.write(reinterpret_cast<const char*>(&value_), sizeof(value_));
+  }
+
+ private:
+  float value_ = std::numeric_limits<float>::infinity();
+};
+
+bool operator==(const RightOnlyWeight& w1, const RightOnlyWeight& w2) {
+  return w1.Value() == w2.Value();
+}
+
+bool operator!=(const RightOnlyWeight& w1, const RightOnlyWeight& w2) {
+  return !(w1 == w2);
+}
+
+bool ApproxEqual(const RightOnlyWeight& w1, const RightOnlyWeight& w2,
+                 float delta = kDelta) {
+  return w1 == w2 || std::abs(w1.Value() - w2.Value()) <= delta;
+}
+
+RightOnlyWeight Plus(const RightOnlyWeight& w1, const RightOnlyWeight& w2) {
+  if (!w1.Member() || !w2.Member()) return RightOnlyWeight::NoWeight();
+  return w1.Value() < w2.Value() ? w1 : w2;
+}
+
+RightOnlyWeight Times(const RightOnlyWeight& w1, const RightOnlyWeight& w2) {
+  if (!w1.Member() || !w2.Member()) return RightOnlyWeight::NoWeight();
+  if (w1 == RightOnlyWeight::Zero() || w2 == RightOnlyWeight::Zero()) {
+    return RightOnlyWeight::Zero();
+  }
+  return RightOnlyWeight(w1.Value() + w2.Value());
+}
+
+std::ostream& operator<<(std::ostream& strm, const RightOnlyWeight& w) {
+  return strm << w.Value();
+}
+
+TEST(ScalarShortestDistanceTest, RightSemiringWithoutReverse) {
+  using RightOnlyArc = ArcTpl<RightOnlyWeight>;
+  VectorFst<RightOnlyArc> fst;
+  fst.AddStates(3);
+  fst.SetStart(0);
+  fst.SetFinal(1, RightOnlyWeight(4.0f));
+  fst.SetFinal(2, RightOnlyWeight(1.5f));
+  fst.AddArc(0, RightOnlyArc(1, 1, RightOnlyWeight(2.0f), 1));
+  fst.AddArc(0, RightOnlyArc(2, 2, RightOnlyWeight(3.0f), 2));
+
+  EXPECT_EQ(ShortestDistance(fst), RightOnlyWeight(4.5f));
+}
+
+TEST(ScalarShortestDistanceTest, LeftOnlySemiringUsesReverse) {
+  using LeftArc = StringArc<STRING_LEFT>;
+  using LeftWeight = LeftArc::Weight;
+  VectorFst<LeftArc> fst;
+  fst.AddStates(3);
+  fst.SetStart(0);
+  fst.SetFinal(1, LeftWeight(4));
+  fst.SetFinal(2, LeftWeight(5));
+  fst.AddArc(0, LeftArc(1, 1, Times(LeftWeight(1), LeftWeight(2)), 1));
+  fst.AddArc(0, LeftArc(2, 2, Times(LeftWeight(1), LeftWeight(3)), 2));
+
+  EXPECT_EQ(ShortestDistance(fst), LeftWeight(1));
 }
 
 }  // namespace

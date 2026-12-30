@@ -19,13 +19,20 @@
 
 #include "openfst/lib/push.h"
 
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <istream>
+#include <limits>
 #include <memory>
+#include <ostream>
 #include <string>
 #include <vector>
 
 #include "openfst/compat/file_path.h"
 #include "gtest/gtest.h"
+#include "absl/base/no_destructor.h"
 #include "openfst/lib/arc.h"
 #include "openfst/lib/equal.h"
 #include "openfst/lib/fst.h"
@@ -34,6 +41,7 @@
 #include "openfst/lib/shortest-distance.h"
 #include "openfst/lib/vector-fst.h"
 #include "openfst/lib/verify.h"
+#include "openfst/lib/weight.h"
 #include "openfst/script/equal.h"
 #include "openfst/script/fst-class.h"
 #include "openfst/script/push.h"
@@ -285,6 +293,142 @@ TEST_F(PushTest, RemoveWeightAndComputeTotalWeightWithoutStartState) {
   EXPECT_EQ(startless_fst.Final(s0), Arc::Weight(3.0));
   RemoveWeight(&startless_fst, Arc::Weight(2.0), /*at_final=*/true);
   EXPECT_EQ(startless_fst.Final(s0), Arc::Weight(3.0));
+}
+
+// Minimal weakly right-divisible right semiring with a deleted Reverse()
+// method, verifying constructive Push<Arc, REWEIGHT_TO_FINAL> does not
+// instantiate Reverse() at compile time.
+class RightOnlyDivisibleWeight {
+ public:
+  // Required as a type alias by GallicWeight even when Reverse() is unused.
+  using ReverseWeight = RightOnlyDivisibleWeight;
+
+  RightOnlyDivisibleWeight() = default;
+  explicit constexpr RightOnlyDivisibleWeight(float value) : value_(value) {}
+
+  static constexpr RightOnlyDivisibleWeight Zero() {
+    return RightOnlyDivisibleWeight(std::numeric_limits<float>::infinity());
+  }
+  static constexpr RightOnlyDivisibleWeight One() {
+    return RightOnlyDivisibleWeight(0.0f);
+  }
+  static constexpr RightOnlyDivisibleWeight NoWeight() {
+    return RightOnlyDivisibleWeight(std::numeric_limits<float>::quiet_NaN());
+  }
+  static const std::string& Type() {
+    static const absl::NoDestructor<std::string> type("right_only_divisible");
+    return *type;
+  }
+  static constexpr uint64_t Properties() {
+    return kRightSemiring | kIdempotent | kPath;
+  }
+
+  float Value() const { return value_; }
+  bool Member() const { return !std::isnan(value_); }
+
+  size_t Hash() const { return std::hash<float>{}(value_); }
+
+  RightOnlyDivisibleWeight Quantize(float delta = kDelta) const {
+    if (!Member() || value_ == std::numeric_limits<float>::infinity()) {
+      return *this;
+    }
+    return RightOnlyDivisibleWeight(std::floor(value_ / delta + 0.5f) * delta);
+  }
+
+  ReverseWeight Reverse() const = delete;
+
+  std::istream& Read(std::istream& strm) {
+    return strm.read(reinterpret_cast<char*>(&value_), sizeof(value_));
+  }
+  std::ostream& Write(std::ostream& strm) const {
+    return strm.write(reinterpret_cast<const char*>(&value_), sizeof(value_));
+  }
+
+ private:
+  float value_ = std::numeric_limits<float>::infinity();
+};
+
+bool operator==(const RightOnlyDivisibleWeight& w1,
+                const RightOnlyDivisibleWeight& w2) {
+  return w1.Value() == w2.Value();
+}
+
+bool operator!=(const RightOnlyDivisibleWeight& w1,
+                const RightOnlyDivisibleWeight& w2) {
+  return !(w1 == w2);
+}
+
+bool ApproxEqual(const RightOnlyDivisibleWeight& w1,
+                 const RightOnlyDivisibleWeight& w2, float delta = kDelta) {
+  return w1 == w2 || std::abs(w1.Value() - w2.Value()) <= delta;
+}
+
+RightOnlyDivisibleWeight Plus(const RightOnlyDivisibleWeight& w1,
+                              const RightOnlyDivisibleWeight& w2) {
+  if (!w1.Member() || !w2.Member()) return RightOnlyDivisibleWeight::NoWeight();
+  return w1.Value() < w2.Value() ? w1 : w2;
+}
+
+RightOnlyDivisibleWeight Times(const RightOnlyDivisibleWeight& w1,
+                               const RightOnlyDivisibleWeight& w2) {
+  if (!w1.Member() || !w2.Member()) return RightOnlyDivisibleWeight::NoWeight();
+  if (w1 == RightOnlyDivisibleWeight::Zero() ||
+      w2 == RightOnlyDivisibleWeight::Zero()) {
+    return RightOnlyDivisibleWeight::Zero();
+  }
+  return RightOnlyDivisibleWeight(w1.Value() + w2.Value());
+}
+
+RightOnlyDivisibleWeight Divide(const RightOnlyDivisibleWeight& w1,
+                                const RightOnlyDivisibleWeight& w2,
+                                DivideType type = DIVIDE_ANY) {
+  if (!w1.Member() || !w2.Member() || w2 == RightOnlyDivisibleWeight::Zero()) {
+    return RightOnlyDivisibleWeight::NoWeight();
+  }
+  if (w1 == RightOnlyDivisibleWeight::Zero()) {
+    return RightOnlyDivisibleWeight::Zero();
+  }
+  return RightOnlyDivisibleWeight(w1.Value() - w2.Value());
+}
+
+std::ostream& operator<<(std::ostream& strm,
+                         const RightOnlyDivisibleWeight& w) {
+  return strm << w.Value();
+}
+
+TEST(PushConstructiveTest, ReweightToFinalDoesNotInstantiateReverse) {
+  using RightOnlyArc = ArcTpl<RightOnlyDivisibleWeight>;
+  VectorFst<RightOnlyArc> ifst;
+  ifst.AddStates(3);
+  ifst.SetStart(0);
+  ifst.SetFinal(2, RightOnlyDivisibleWeight(1.0f));
+  ifst.AddArc(0, RightOnlyArc(1, 10, RightOnlyDivisibleWeight(2.0f), 1));
+  ifst.AddArc(1, RightOnlyArc(2, 20, RightOnlyDivisibleWeight(3.0f), 2));
+
+  // Weight-only push toward final pushes all weight onto the final state.
+  VectorFst<RightOnlyArc> weight_pushed;
+  Push<RightOnlyArc, REWEIGHT_TO_FINAL>(ifst, &weight_pushed, kPushWeights);
+  ASSERT_TRUE(Verify(weight_pushed));
+  EXPECT_EQ(weight_pushed.Final(2), RightOnlyDivisibleWeight(6.0f));
+  for (StateIterator<VectorFst<RightOnlyArc>> siter(weight_pushed);
+       !siter.Done(); siter.Next()) {
+    for (ArcIterator<VectorFst<RightOnlyArc>> aiter(weight_pushed,
+                                                    siter.Value());
+         !aiter.Done(); aiter.Next()) {
+      EXPECT_EQ(aiter.Value().weight, RightOnlyDivisibleWeight::One());
+    }
+  }
+
+  // Label-only and combined pushes toward final also compile and succeed
+  // without instantiating Reverse().
+  VectorFst<RightOnlyArc> label_pushed;
+  Push<RightOnlyArc, REWEIGHT_TO_FINAL>(ifst, &label_pushed, kPushLabels);
+  EXPECT_TRUE(Verify(label_pushed));
+
+  VectorFst<RightOnlyArc> both_pushed;
+  Push<RightOnlyArc, REWEIGHT_TO_FINAL>(ifst, &both_pushed,
+                                        kPushWeights | kPushLabels);
+  EXPECT_TRUE(Verify(both_pushed));
 }
 
 }  // namespace

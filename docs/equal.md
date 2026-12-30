@@ -6,13 +6,19 @@ This operation determines if two transducers have the same states with the same
 numbering and the same transitions with the same labels and weights in the same
 order.
 
+By default (`WeightApproxEqual`), `Equal` compares arc and final weights with
+`ApproxEqual` and uses `operator<<` for `VLOG` diagnostics. The generic
+`Equal(fst1, fst2, weight_equal)` overload accepts a custom `WeightEqual`
+comparator, avoiding `ApproxEqual`. See
+[FST Weight Requirements](weight_requirements.md).
+
 ## Usage
 
 ```cpp
 template <class Arc>
 bool Equal(const Fst<Arc> &fst1,
            const Fst<Arc> &fst2,
-           double delta = kDelta);
+           float delta = kDelta);
 ```
 
 ```bash

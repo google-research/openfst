@@ -66,6 +66,8 @@ namespace fst {
 
 // Randomly selects a transition using the uniform distribution. This class is
 // not thread-safe.
+//
+// Weight requirements: Structural only (uses Zero() and operator!=).
 template <class Arc>
 class UniformArcSelector {
  public:
@@ -85,9 +87,10 @@ class UniformArcSelector {
 
 // Randomly selects a transition w.r.t. the weights treated as negative log
 // probabilities after normalizing for the total weight leaving the state. Zero
-// transitions are disregarded. It assumed that Arc::Weight::Value() accesses
-// the floating point representation of the weight. This class is not
-// thread-safe.
+// transitions are disregarded. This class is not thread-safe.
+//
+// Weight requirements: Requires a WeightConvert<Weight, Log64Weight>
+// specialization.
 template <class Arc>
 class LogProbArcSelector {
  public:
@@ -128,6 +131,10 @@ class LogProbArcSelector {
 
 // Same as LogProbArcSelector but use CacheLogAccumulator to cache the weight
 // accumulation computations. This class is not thread-safe.
+//
+// Weight requirements: Requires WeightConvert<Weight, Log64Weight> and
+// WeightConvert<Log64Weight, Weight> specializations, plus Zero() and
+// operator== (and operator!= when used via ArcSampler).
 template <class Arc>
 class FastLogProbArcSelector : public LogProbArcSelector<Arc> {
  public:
@@ -561,7 +568,16 @@ class RandGenFstImpl : public CacheImpl<ToArc> {
 }  // namespace internal
 
 // FST class to randomly generate paths through an FST, with details controlled
-// by RandGenOptionsFst. Output format is a tree weighted by the path count.
+// by RandGenFstOptions. Output format is a tree weighted by the path count.
+//
+// Weight requirements: Uses Zero(), One(), operator==, and operator!=, plus
+// the selector's requirements (none beyond Zero() and operator!= for
+// UniformArcSelector; WeightConvert<FromWeight, Log64Weight> for
+// LogProbArcSelector; both WeightConvert<FromWeight, Log64Weight> and
+// WeightConvert<Log64Weight, FromWeight> plus Zero() and operator== for
+// FastLogProbArcSelector). When opts.weighted is true (the default in
+// RandGenFstOptions), also requires a WeightConvert<Log64Weight, ToWeight>
+// specialization.
 template <class FromArc, class ToArc, class Sampler>
 class RandGenFst
     : public ImplToFst<internal::RandGenFstImpl<FromArc, ToArc, Sampler>> {
@@ -734,6 +750,9 @@ class RandGenVisitor {
 
 // Randomly generate paths through an FST; details controlled by
 // RandGenOptions.
+//
+// Weight requirements: Same as RandGenFst (note opts.weighted defaults to
+// false in RandGenOptions).
 template <class FromArc, class ToArc, class Selector>
 void RandGen(const Fst<FromArc>& ifst, MutableFst<ToArc>* ofst,
              const RandGenOptions<Selector>& opts, absl::BitGenRef bit_gen) {
@@ -768,6 +787,9 @@ void RandGen(const Fst<FromArc>& ifst, MutableFst<ToArc>* ofst,
 
 // Randomly generate a path through an FST with the uniform distribution
 // over the transitions.
+//
+// Weight requirements: Structural only (uses Zero(), One(), operator==, and
+// operator!=).
 template <class FromArc, class ToArc>
 void RandGen(const Fst<FromArc>& ifst, MutableFst<ToArc>* ofst,
              absl::BitGenRef bit_gen) {

@@ -42,6 +42,9 @@ namespace fst {
 // Computes the total weight (sum of the weights of all accepting paths) from
 // the output of ShortestDistance, using the shortest distance from the final
 // state when reverse is true and from the initial state otherwise.
+//
+// Weight requirements: Uses Zero(), Plus, and Times (only Zero() when reverse
+// is true).
 template <class Arc>
 typename Arc::Weight ComputeTotalWeight(
     const Fst<Arc>& fst, const std::vector<typename Arc::Weight>& distance,
@@ -61,6 +64,10 @@ typename Arc::Weight ComputeTotalWeight(
 // Divides the weight of every accepting path by a fixed weight. This weight
 // is also divided at the final state if at_final is true and at the initial
 // state otherwise.
+//
+// Weight requirements: Uses Zero(), One(), operator==, and Divide(...,
+// DIVIDE_LEFT) when at_final is false or Divide(..., DIVIDE_RIGHT) when
+// at_final is true.
 template <class Arc>
 void RemoveWeight(MutableFst<Arc>* fst, const typename Arc::Weight& weight,
                   bool at_final) {
@@ -85,27 +92,53 @@ void RemoveWeight(MutableFst<Arc>* fst, const typename Arc::Weight& weight,
   }
 }
 
+namespace internal {
+
+template <class Arc, ReweightType rtype>
+void PushWeights(MutableFst<Arc>* fst, float delta, bool remove_total_weight) {
+  using Weight = typename Arc::Weight;
+  std::vector<Weight> distance;
+  if constexpr (rtype == REWEIGHT_TO_INITIAL) {
+    ShortestDistance(*fst, &distance, /*reverse=*/true, delta);
+  } else {
+    ForwardShortestDistance(*fst, &distance, delta);
+  }
+  if (remove_total_weight) {
+    const auto total_weight =
+        ComputeTotalWeight(*fst, distance, rtype == REWEIGHT_TO_INITIAL);
+    Reweight(fst, distance, rtype);
+    RemoveWeight(fst, total_weight, rtype == REWEIGHT_TO_FINAL);
+  } else {
+    Reweight(fst, distance, rtype);
+  }
+}
+
+}  // namespace internal
+
 // Pushes the weights in FST in the requested direction. If pushing towards the
 // initial state, the sum of the weight of the outgoing transitions and final
 // weight at a non-initial state is equal to One() in the resulting machine. If
 // pushing towards the final state, the same property holds on the reverse
 // machine.
 //
-// Weight needs to be left distributive when pushing towards the initial state
-// and right distributive when pushing towards the final states.
+// Weight requirements: Pushing towards the initial state (REWEIGHT_TO_INITIAL)
+// requires a weakly left-divisible left semiring (kLeftSemiring) that is
+// k-closed on cycles, along with Plus, Times, Divide(..., DIVIDE_LEFT),
+// Reverse(), ApproxEqual, Member(), and NoWeight(). Pushing towards the final
+// states (REWEIGHT_TO_FINAL) requires a weakly right-divisible right semiring
+// (kRightSemiring) that is k-closed on cycles, along with Plus, Times,
+// Divide(..., DIVIDE_RIGHT), ApproxEqual, Member(), and NoWeight() (because
+// type is a runtime parameter, Reverse() is still instantiated at compile
+// time).
 template <class Arc>
 void Push(MutableFst<Arc>* fst, ReweightType type = REWEIGHT_TO_INITIAL,
           float delta = kShortestDelta, bool remove_total_weight = false) {
-  using Weight = typename Arc::Weight;
-  std::vector<Weight> distance;
-  const bool reverse = type == REWEIGHT_TO_INITIAL;
-  ShortestDistance(*fst, &distance, reverse, delta);
-  if (remove_total_weight) {
-    const auto total_weight = ComputeTotalWeight(*fst, distance, reverse);
-    Reweight(fst, distance, type);
-    RemoveWeight(fst, total_weight, !reverse);
+  if (type == REWEIGHT_TO_INITIAL) {
+    internal::PushWeights<Arc, REWEIGHT_TO_INITIAL>(fst, delta,
+                                                    remove_total_weight);
   } else {
-    Reweight(fst, distance, type);
+    internal::PushWeights<Arc, REWEIGHT_TO_FINAL>(fst, delta,
+                                                  remove_total_weight);
   }
 }
 
@@ -117,9 +150,17 @@ inline constexpr uint8_t kPushRemoveCommonAffix = 0x08;
 // Pushes the weights and/or labels of the input FST into the output mutable FST
 // by pushing weights and/or labels (as determined by the ptype argument)
 // towards the initial state or final states (as determined by the rtype
-// template parameter). The weight type must be left distributive when pushing
-// weights towards the initial state, and right distribution when pushing
-// weights towards the final states.
+// template parameter).
+//
+// Weight requirements: Same as the destructive Push overload above, except
+// that rtype == REWEIGHT_TO_FINAL does not instantiate Reverse() at compile
+// time (Weight::ReverseWeight is still required as a type alias by
+// GallicWeight). Setting kPushLabels (even without kPushWeights) additionally
+// lifts weights into GallicWeight, runs ShortestDistance and Reweight, and
+// factors with FactorWeightFst (and FromGallicMapper), requiring Quantize(),
+// Hash(), and operator<<. Because ptype is checked at runtime, this
+// GallicWeight path is instantiated at compile time even when kPushLabels is
+// not set.
 template <class Arc, ReweightType rtype>
 void Push(const Fst<Arc>& ifst, MutableFst<Arc>* ofst, uint8_t ptype,
           float delta = kShortestDelta) {
@@ -127,7 +168,8 @@ void Push(const Fst<Arc>& ifst, MutableFst<Arc>* ofst, uint8_t ptype,
   using Weight = typename Arc::Weight;
   if ((ptype & (kPushWeights | kPushLabels)) == kPushWeights) {
     *ofst = ifst;
-    Push(ofst, rtype, delta, ptype & kPushRemoveTotalWeight);
+    internal::PushWeights<Arc, rtype>(ofst, delta,
+                                      ptype & kPushRemoveTotalWeight);
   } else if (ptype & kPushLabels) {
     const auto gtype =
         rtype == REWEIGHT_TO_INITIAL ? GALLIC_LEFT : GALLIC_RIGHT;
@@ -136,12 +178,19 @@ void Push(const Fst<Arc>& ifst, MutableFst<Arc>* ofst, uint8_t ptype,
     std::vector<GallicWeight> gdistance;
     VectorFst<GallicArc<Arc, gtype>> gfst;
     ArcMap(ifst, &gfst, ToGallicMapper<Arc, gtype>());
+    auto compute_gdistance = [&](const Fst<GallicArc<Arc, gtype>>& fst) {
+      if constexpr (rtype == REWEIGHT_TO_INITIAL) {
+        ShortestDistance(fst, &gdistance, /*reverse=*/true, delta);
+      } else {
+        internal::ForwardShortestDistance(fst, &gdistance, delta);
+      }
+    };
     if (ptype & kPushWeights) {
-      ShortestDistance(gfst, &gdistance, rtype == REWEIGHT_TO_INITIAL, delta);
+      compute_gdistance(gfst);
     } else {
       ArcMapFst uwfst(ifst, RmWeightMapper<Arc>());
       ArcMapFst guwfst(uwfst, ToGallicMapper<Arc, gtype>());
-      ShortestDistance(guwfst, &gdistance, rtype == REWEIGHT_TO_INITIAL, delta);
+      compute_gdistance(guwfst);
     }
     auto total_weight = GallicWeight::One();
     const bool remove_total_weight = ptype & kPushRemoveTotalWeight;

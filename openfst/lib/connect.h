@@ -42,6 +42,8 @@ namespace fst {
 //   Space: O(V + E)
 //
 // where V = # of states and E = # of arcs.
+//
+// Weight requirements: Structural only (uses Zero() and operator!=).
 template <class Arc>
 void Connect(MutableFst<Arc>* fst) {
   using StateId = typename Arc::StateId;
@@ -81,6 +83,8 @@ void Connect(MutableFst<Arc>* fst) {
 // Returns an acyclic FST where each SCC in the input FST has been condensed to
 // a single state with transitions between SCCs retained and within SCCs
 // dropped. Also populates 'scc' with a mapping from input to output states.
+//
+// Weight requirements: Additive monoid (uses Plus, Zero(), and operator!=).
 template <class Arc>
 void Condense(const Fst<Arc>& ifst, MutableFst<Arc>* ofst,
               std::vector<typename Arc::StateId>* scc) {

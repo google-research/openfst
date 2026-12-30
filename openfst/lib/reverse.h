@@ -15,7 +15,7 @@
 // See www.openfst.org for extensive documentation on this weighted
 // finite-state transducer library.
 //
-// Functions and classes to sort arcs in an FST.
+// Functions and classes to reverse an FST.
 
 #ifndef OPENFST_LIB_REVERSE_H_
 #define OPENFST_LIB_REVERSE_H_
@@ -47,6 +47,12 @@ namespace fst {
 // the initial state of the reversed FST) with a final weight of semiring One,
 // or if it does not belong to any cycle. When require_superinitial is true, a
 // superinitial state is always created.
+//
+// Weight requirements: Uses ReverseWeight, Reverse(), Zero(), One(),
+// operator==, and operator!=. When require_superinitial is false and no
+// superinitial state is created, also calls Times on ReverseWeight to fold the
+// input's final weight into the reversed start state's outgoing arcs
+// (instantiated at compile time even when require_superinitial is true).
 template <class FromArc, class ToArc>
 void Reverse(const Fst<FromArc>& ifst, MutableFst<ToArc>* ofst,
              bool require_superinitial = true) {

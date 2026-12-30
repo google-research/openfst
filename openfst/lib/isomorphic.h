@@ -262,6 +262,13 @@ bool Isomorphism<Arc>::IsIsomorphicState(StateId s1, StateId s2) {
 // permutation for each set of equivalent nondeterministic transitions
 // (the permutation that preserves state ID ordering) and hence might return
 // false negatives (but it never returns false positives).
+//
+// Weight requirements: Uses ApproxEqual and operator<< (for VLOG diagnostics).
+// Branches at compile time on IsIdempotent<Weight>: when kIdempotent is set,
+// orders arcs with NaturalLess (using Plus, operator==, and operator!=,
+// requiring a strict weak ordering); when kIdempotent is not set, orders arcs
+// by Quantize(delta).Hash() and detects hash collisions (setting an error)
+// with operator!=.
 template <class Arc>
 bool Isomorphic(const Fst<Arc>& fst1, const Fst<Arc>& fst2,
                 float delta = kDelta) {

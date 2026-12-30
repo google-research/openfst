@@ -966,6 +966,8 @@ class ReplaceFstImpl
 //
 // This class attaches interface to implementation and handles reference
 // counting, delegating most methods to ImplToFst.
+//
+// Weight requirements: Structural only (uses Zero(), One(), and operator!=).
 template <class A, class T /* = DefaultReplaceStateTable<A> */,
           class CacheStore /* = DefaultCacheStore<A> */>
 class ReplaceFst
@@ -1473,6 +1475,8 @@ using StdReplaceFst = ReplaceFst<StdArc>;
 //
 // Note that input argument is a vector of pairs. These correspond to the tuple
 // of non-terminal Label and corresponding FST.
+//
+// Weight requirements: Same as ReplaceFst.
 template <class Arc>
 void Replace(const std::vector<std::pair<typename Arc::Label, const Fst<Arc>*>>&
                  ifst_array,

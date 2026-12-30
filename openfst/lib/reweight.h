@@ -34,13 +34,17 @@ namespace fst {
 enum ReweightType { REWEIGHT_TO_INITIAL, REWEIGHT_TO_FINAL };
 
 // Reweights an FST according to a vector of potentials in a given direction.
-// The weight must be left distributive when reweighting towards the initial
-// state and right distributive when reweighting towards the final states.
 //
 // An arc of weight w, with an origin state of potential p and destination state
 // of potential q, is reweighted by p^-1 \otimes (w \otimes q) when reweighting
-// torwards the initial state, and by (p \otimes w) \otimes q^-1 when
+// towards the initial state, and by (p \otimes w) \otimes q^-1 when
 // reweighting towards the final states.
+//
+// Weight requirements: Requires a weakly left-divisible left semiring
+// (kLeftSemiring, Times, and Divide(..., DIVIDE_LEFT)) when type is
+// REWEIGHT_TO_INITIAL, or a weakly right-divisible right semiring
+// (kRightSemiring, Times, and Divide(..., DIVIDE_RIGHT)) when type is
+// REWEIGHT_TO_FINAL.
 template <class Arc>
 void Reweight(MutableFst<Arc>* fst,
               absl::Span<const typename Arc::Weight> potential,

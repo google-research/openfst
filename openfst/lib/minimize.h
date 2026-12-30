@@ -502,6 +502,22 @@ void AcceptorMinimize(MutableFst<Arc>* fst) {
 // In cyclic and non-deterministic cases, we use the classical Hopcroft
 // minimization (which was presented for the deterministic case but which
 // also works for non-deterministic FSTs); this has complexity O(e log v).
+//
+// Weight requirements: Deterministic acyclic unweighted acceptors use
+// AcyclicMinimizer (Zero(), One(), Hash(), operator==, and operator!=); cyclic
+// or non-deterministic unweighted acceptors use CyclicMinimizer (Zero(),
+// One(), Reverse(), operator==, and operator!=, without Hash()). All
+// transducers and weighted acceptors run Push with REWEIGHT_TO_INITIAL,
+// QuantizeMapper, Encode, and Decode, requiring a weakly left-divisible left
+// semiring (kLeftSemiring) that is k-closed on cycles, along with Plus, Times,
+// Divide(..., DIVIDE_LEFT), Reverse(), ApproxEqual, Quantize(), Hash(),
+// Member(), and NoWeight(). Transducers also lift weights into GallicWeight
+// and either factor them with FactorWeightFst (when sfst is nullptr, using
+// FromGallicMapper and operator<<) or map them with GallicToNewSymbolsMapper
+// (when sfst is non-null). Minimizing non-deterministic FSTs (allow_nondet set
+// to true) additionally requires kIdempotent. Because the acceptor, weighted,
+// acyclic, and sfst checks occur at runtime, all paths are instantiated at
+// compile time.
 template <class Arc>
 void Minimize(MutableFst<Arc>* fst, MutableFst<Arc>* sfst = nullptr,
               float delta = kShortestDelta, bool allow_nondet = false) {
