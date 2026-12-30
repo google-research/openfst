@@ -20,9 +20,13 @@
 #include "openfst/lib/arc.h"
 #include "openfst/lib/register.h"
 
+#ifndef OPENFST_REGISTER_STD_ARC_ONLY
 using ::fst::LogArc;
+#endif  // OPENFST_REGISTER_STD_ARC_ONLY
 using ::fst::NGramFst;
 using ::fst::StdArc;
 
 REGISTER_FST(NGramFst, StdArc);
+#ifndef OPENFST_REGISTER_STD_ARC_ONLY
 REGISTER_FST(NGramFst, LogArc);
+#endif  // OPENFST_REGISTER_STD_ARC_ONLY

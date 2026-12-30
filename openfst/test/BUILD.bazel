@@ -17,6 +17,10 @@
 
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load(
+    ":register_std_arc_only_test.bzl",
+    "register_std_arc_only_analysis_test_suite",
+)
 
 package(default_visibility = ["//visibility:public"])
 
@@ -2660,6 +2664,37 @@ cc_test(
         "@com_google_absl//absl/strings:string_view",
         "@com_google_googletest//:gtest_main",
     ],
+)
+
+cc_test(
+    name = "register_std_arc_only_test",
+    srcs = ["register_std_arc_only_test.cc"],
+    linkstatic = True,
+    local_defines = select({
+        "//openfst/lib:register_std_arc_only_enabled": [
+            "OPENFST_EXPECT_STD_ARC_ONLY",
+        ],
+        "//conditions:default": [],
+    }),
+    deps = [
+        ":test_main",
+        "//openfst/extensions/lookahead:arc_lookahead-fst",
+        "//openfst/extensions/lookahead:ilabel_lookahead-fst",
+        "//openfst/extensions/lookahead:olabel_lookahead-fst",
+        "//openfst/extensions/ngram:ngram-fst-file",
+        "//openfst/extensions/special:phi-fst",
+        "//openfst/extensions/special:rho-fst",
+        "//openfst/extensions/special:sigma-fst",
+        "//openfst/lib",
+        "//openfst/lib:register",
+        "//openfst/lib:weight",
+        "@com_google_absl//absl/strings:string_view",
+        "@com_google_googletest//:gtest",
+    ],
+)
+
+register_std_arc_only_analysis_test_suite(
+    name = "register_std_arc_only_analysis_tests",
 )
 
 # Helper for generic_register_dso_test.sh.

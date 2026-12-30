@@ -15,18 +15,22 @@
 // See www.openfst.org for extensive documentation on this weighted
 // finite-state transducer library.
 
+#include "openfst/lib/matcher-fst.h"
+#include "openfst/lib/register.h"
+
+#ifndef OPENFST_REGISTER_STD_ARC_ONLY
 #include "openfst/lib/accumulator.h"
 #include "openfst/lib/arc.h"
 #include "openfst/lib/const-fst.h"
 #include "openfst/lib/lookahead-matcher.h"
-#include "openfst/lib/matcher-fst.h"
 #include "openfst/lib/matcher.h"
-#include "openfst/lib/register.h"
+#endif  // OPENFST_REGISTER_STD_ARC_ONLY
 
 namespace fst {
 
 static FstRegisterer<StdOLabelLookAheadFst>
     OLabelLookAheadFst_StdArc_registerer;
+#ifndef OPENFST_REGISTER_STD_ARC_ONLY
 static FstRegisterer<MatcherFst<
     ConstFst<LogArc>,
     LabelLookAheadMatcher<SortedMatcher<ConstFst<LogArc>>,
@@ -39,5 +43,6 @@ static FstRegisterer<MatcherFst<
                           olabel_lookahead_flags, FastLogAccumulator<Log64Arc>>,
     olabel_lookahead_fst_type, LabelLookAheadRelabeler<Log64Arc>>>
     OLabelLookAheadFst_Log64Arc_registerer;
+#endif  // OPENFST_REGISTER_STD_ARC_ONLY
 
 }  // namespace fst
