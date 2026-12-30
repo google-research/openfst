@@ -96,8 +96,8 @@ $c$ = cost of processing one arc by the mapper and $m$ = total memory usage
 for the mapper. Constant time and space to visit an input state or arc is
 assumed and exclusive of [caching](advanced_usage.md#caching).
 
-For instance in the case of `RmWeightMapper`, we have $c = O(1)$ and $m =
-O(1)$.
+For instance in the case of `RmWeightMapper`, we have $c = O(1)$ and
+$m = O(1)$.
 
 ## See Also
 

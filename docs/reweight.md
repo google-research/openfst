@@ -4,9 +4,9 @@
 
 This operation reweights an FST according to the potentials and in the direction
 specified by the user. An arc of weight $w$, with an origin state of potential
-$p$ and destination state of potential $q$, is reweighted by $p^{-1}
-\otimes (w \otimes q)$ when reweighting towards the initial state and by $(p
-\otimes w) \otimes q^{-1}$ when reweighting towards the final states.
+$p$ and destination state of potential $q$, is reweighted by
+$p^{-1} \otimes (w \otimes q)$ when reweighting towards the initial state and
+by $(p \otimes w) \otimes q^{-1}$ when reweighting towards the final states.
 
 The weights need to be left distributive when reweighting towards the initial
 state and right distributive when reweighting towards the final states (valid

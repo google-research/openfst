@@ -95,8 +95,8 @@ mapper and $m$ = total memory usage for the mapper. Constant time and space to
 visit an input state is assumed and exclusive of
 [caching](advanced_usage.md#caching).
 
-For instance in the case of `ArcSumMap`, we have $c = O(D \log(D))$ and $m =
-O(D)$, where $D$ = maximum out-degree.
+For instance in the case of `ArcSumMap`, we have $c = O(D \log(D))$ and
+$m = O(D)$, where $D$ = maximum out-degree.
 
 ## See Also
 
