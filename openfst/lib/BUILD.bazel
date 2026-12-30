@@ -16,10 +16,26 @@
 # algorithms to build, combine, search and optimize them.
 
 load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
+load("@bazel_skylib//rules:common_settings.bzl", "bool_flag")
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//openfst/lib:build_rules.bzl", "fst_cc_library")
 
 package(default_visibility = ["//visibility:public"])
+
+# When enabled, alwayslink FST type registration targets in :fst-types,
+# extensions/lookahead, extensions/ngram:ngram-fst-file, and
+# extensions/special register only StdArc FST types, omitting LogArc and
+# Log64Arc registrations to reduce binary size in builds that only deserialize
+# StdArc FSTs.
+bool_flag(
+    name = "register_std_arc_only",
+    build_setting_default = False,
+)
+
+config_setting(
+    name = "register_std_arc_only_enabled",
+    flag_values = {":register_std_arc_only": "true"},
+)
 
 fst_cc_library(
     name = "symbol-table",
@@ -261,6 +277,10 @@ fst_cc_library(
 fst_cc_library(
     name = "fst-types",
     srcs = ["fst-types.cc"],
+    local_defines = select({
+        ":register_std_arc_only_enabled": ["OPENFST_REGISTER_STD_ARC_ONLY"],
+        "//conditions:default": [],
+    }),
     deps = [
         ":lib_lite",
         ":register",

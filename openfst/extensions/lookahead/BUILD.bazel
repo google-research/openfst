@@ -19,6 +19,13 @@ load("//openfst/lib:build_rules.bzl", "fst_cc_library")
 
 package(default_visibility = ["//visibility:public"])
 
+_REGISTER_STD_ARC_ONLY_DEFINES = select({
+    "//openfst/lib:register_std_arc_only_enabled": [
+        "OPENFST_REGISTER_STD_ARC_ONLY",
+    ],
+    "//conditions:default": [],
+})
+
 #
 # Libraries
 #
@@ -26,6 +33,7 @@ package(default_visibility = ["//visibility:public"])
 fst_cc_library(
     name = "arc_lookahead-fst",
     srcs = ["arc_lookahead-fst.cc"],
+    local_defines = _REGISTER_STD_ARC_ONLY_DEFINES,
     deps = [
         "//openfst/lib",
         "//openfst/lib:register",
@@ -36,6 +44,7 @@ fst_cc_library(
 fst_cc_library(
     name = "ilabel_lookahead-fst",
     srcs = ["ilabel_lookahead-fst.cc"],
+    local_defines = _REGISTER_STD_ARC_ONLY_DEFINES,
     deps = [
         "//openfst/lib",
         "//openfst/lib:register",
@@ -46,6 +55,7 @@ fst_cc_library(
 fst_cc_library(
     name = "olabel_lookahead-fst",
     srcs = ["olabel_lookahead-fst.cc"],
+    local_defines = _REGISTER_STD_ARC_ONLY_DEFINES,
     deps = [
         "//openfst/lib",
         "//openfst/lib:register",

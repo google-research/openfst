@@ -34,15 +34,18 @@ ABSL_FLAG(std::string, rho_fst_rewrite_mode, "auto",
 namespace fst {
 
 REGISTER_FST(RhoFst, StdArc);
+REGISTER_FST(InputRhoFst, StdArc);
+REGISTER_FST(OutputRhoFst, StdArc);
+
+#ifndef OPENFST_REGISTER_STD_ARC_ONLY
 REGISTER_FST(RhoFst, LogArc);
 REGISTER_FST(RhoFst, Log64Arc);
 
-REGISTER_FST(InputRhoFst, StdArc);
 REGISTER_FST(InputRhoFst, LogArc);
 REGISTER_FST(InputRhoFst, Log64Arc);
 
-REGISTER_FST(OutputRhoFst, StdArc);
 REGISTER_FST(OutputRhoFst, LogArc);
 REGISTER_FST(OutputRhoFst, Log64Arc);
+#endif  // OPENFST_REGISTER_STD_ARC_ONLY
 
 }  // namespace fst

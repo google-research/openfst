@@ -72,6 +72,12 @@ cc_library(
 cc_library(
     name = "ngram-fst-file",
     srcs = ["ngram-fst.cc"],
+    local_defines = select({
+        "//openfst/lib:register_std_arc_only_enabled": [
+            "OPENFST_REGISTER_STD_ARC_ONLY",
+        ],
+        "//conditions:default": [],
+    }),
     deps = [
         ":ngram-fst",
         "//openfst/lib:lib_lite",

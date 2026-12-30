@@ -17,12 +17,20 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
 package(default_visibility = ["//visibility:public"])
 
+_REGISTER_STD_ARC_ONLY_DEFINES = select({
+    "//openfst/lib:register_std_arc_only_enabled": [
+        "OPENFST_REGISTER_STD_ARC_ONLY",
+    ],
+    "//conditions:default": [],
+})
+
 # Libraries.
 
 cc_library(
     name = "phi-fst",
     srcs = ["phi-fst.cc"],
     hdrs = ["phi-fst.h"],
+    local_defines = _REGISTER_STD_ARC_ONLY_DEFINES,
     deps = [
         "//openfst/lib:lib_lite",
         "//openfst/lib:register",
@@ -37,6 +45,7 @@ cc_library(
     name = "rho-fst",
     srcs = ["rho-fst.cc"],
     hdrs = ["rho-fst.h"],
+    local_defines = _REGISTER_STD_ARC_ONLY_DEFINES,
     deps = [
         "//openfst/lib:lib_lite",
         "//openfst/lib:register",
@@ -51,6 +60,7 @@ cc_library(
     name = "sigma-fst",
     srcs = ["sigma-fst.cc"],
     hdrs = ["sigma-fst.h"],
+    local_defines = _REGISTER_STD_ARC_ONLY_DEFINES,
     deps = [
         "//openfst/lib:lib_lite",
         "//openfst/lib:register",
