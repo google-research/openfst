@@ -287,6 +287,10 @@ class LookAheadComposeFilter {
 // underlying lookahead filter, typically the basic lookahead filter.
 // Weight-pushing in composition brings weights forward as much as possible
 // based on the lookahead information.
+//
+// Weight requirements: Uses Zero(), One(), Times, 2-argument Divide(a, b)
+// (defaulting DivideType to DIVIDE_ANY), Quantize(), Hash(), operator==, and
+// operator!=.
 template <class Filter, class M1 = LookAheadMatcher<typename Filter::FST1>,
           class M2 = M1, MatchType MT = MATCH_BOTH>
 class PushWeightsComposeFilter {
@@ -396,6 +400,9 @@ class PushWeightsComposeFilter {
 // underlying filter, typically the basic lookahead or weight-pushing lookahead
 // filter. Label-pushing in composition matches labels as early as possible
 // based on the lookahead information.
+//
+// Weight requirements: Uses Zero(), Times, and operator== (plus whatever
+// Filter uses).
 template <class Filter, class M1 = LookAheadMatcher<typename Filter::FST1>,
           class M2 = M1, MatchType MT = MATCH_BOTH>
 class PushLabelsComposeFilter {

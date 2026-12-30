@@ -45,6 +45,8 @@ namespace fst {
 // new labels are specified using a vector of std::pair<Label, Label>.
 // Any label associations not specified are assumed to be identity
 // mapping. The destination labels must be valid labels.
+//
+// Weight requirements: Structural only (copies weights unchanged).
 template <class Arc>
 void Relabel(
     MutableFst<Arc>* fst,
@@ -362,6 +364,8 @@ class RelabelFstImpl : public CacheImpl<Arc> {
 
 // This class attaches interface to implementation and handles
 // reference counting, delegating most methods to ImplToFst.
+//
+// Weight requirements: Structural only (copies weights unchanged).
 template <class A>
 class RelabelFst : public ImplToFst<internal::RelabelFstImpl<A>> {
   using Base = ImplToFst<internal::RelabelFstImpl<A>>;

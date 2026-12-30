@@ -132,6 +132,8 @@ enum class PropagateKExpanded {
 
 // Maps an arc type A using a mapper function object C, passed
 // by pointer. This version modifies its Fst input.
+//
+// Weight requirements: Depend on C; see the individual mapper classes below.
 template <class A, class C>
 void ArcMap(MutableFst<A>* fst, C* mapper) {
   using FromArc = A;
@@ -622,6 +624,8 @@ using ArcMapFstBase = std::conditional_t<
 // `propagate_expanded_fst` will be set automatically when using CTAD, but
 // otherwise must be opted into manually if one needs to ensure to maintain
 // `ExpandedFst` status.
+//
+// Weight requirements: Depend on C; see the individual mapper classes below.
 template <class A, class B, class C, class CacheStore = DefaultCacheStore<B>,
           PropagateKExpanded propagate_expanded_fst = PropagateKExpanded::kNo>
 class ArcMapFst : public internal::ArcMapFstBase<A, B, C, CacheStore,
@@ -793,6 +797,8 @@ ArcMapFst(const ExpandedFst<typename ArcMapper::FromArc>&, ArcMapper*)
 // Utility Mappers.
 
 // Mapper that returns its input.
+//
+// Weight requirements: Structural only (copies weights unchanged).
 template <class A>
 class IdentityArcMapper {
  public:
@@ -815,6 +821,8 @@ class IdentityArcMapper {
 };
 
 // Mapper that converts all input symbols to epsilon.
+//
+// Weight requirements: Structural only (copies weights unchanged).
 template <class A>
 class InputEpsilonMapper {
  public:
@@ -841,6 +849,8 @@ class InputEpsilonMapper {
 };
 
 // Mapper that converts all output symbols to epsilon.
+//
+// Weight requirements: Structural only (copies weights unchanged).
 template <class A>
 class OutputEpsilonMapper {
  public:
@@ -868,6 +878,8 @@ class OutputEpsilonMapper {
 
 // Mapper that returns its input with final states redirected to a single
 // super-final state.
+//
+// Weight requirements: Structural only (uses Zero(), One(), and operator!=).
 template <class A>
 class SuperFinalMapper {
  public:
@@ -977,6 +989,9 @@ using Log64ToStdMapper = WeightConvertMapper<Log64Arc, StdArc>;
 using Log64ToLogMapper = WeightConvertMapper<Log64Arc, LogArc>;
 
 // Mapper from A to GallicArc<A>.
+//
+// Weight requirements: Uses Zero(), operator!=, and Weight::ReverseWeight at
+// compile time.
 template <class A, GallicType G = GALLIC_LEFT>
 class ToGallicMapper {
  public:
@@ -1021,6 +1036,9 @@ class ToGallicMapper {
 };
 
 // Mapper from GallicArc<A> to A.
+//
+// Weight requirements: Uses Zero(), operator==, operator<< (for error
+// logging), and Weight::ReverseWeight at compile time.
 template <class A, GallicType G = GALLIC_LEFT>
 class FromGallicMapper {
  public:
@@ -1103,6 +1121,9 @@ class FromGallicMapper {
 };
 
 // Mapper from GallicArc<A> to A.
+//
+// Weight requirements: Uses Zero(), One(), operator==, and
+// Weight::ReverseWeight at compile time.
 template <class A, GallicType G = GALLIC_LEFT>
 class GallicToNewSymbolsMapper {
  public:
@@ -1208,6 +1229,8 @@ class GallicToNewSymbolsMapper {
 // mutate their weights.
 
 // Mapper to add a constant to all weights.
+//
+// Weight requirements: Additive monoid (uses Plus, Zero(), and operator==).
 template <class A>
 class PlusMapper {
  public:
@@ -1242,6 +1265,9 @@ class PlusMapper {
 };
 
 // Mapper to (right) multiply a constant to all weights.
+//
+// Weight requirements: Multiplicative monoid (uses Times, Zero(), and
+// operator==).
 template <class A>
 class TimesMapper {
  public:
@@ -1313,6 +1339,9 @@ class PowerMapper {
 };
 
 // Mapper to reciprocate all non-Zero() weights.
+//
+// Weight requirements: Uses 2-argument Divide(a, b) (defaulting DivideType to
+// DIVIDE_ANY), Zero(), One(), and operator==.
 template <class A>
 class InvertWeightMapper {
  public:
@@ -1342,6 +1371,8 @@ class InvertWeightMapper {
 };
 
 // Mapper to map all non-Zero() weights to One().
+//
+// Weight requirements: Structural only.
 template <class A, class B = A>
 class RmWeightMapper {
  public:

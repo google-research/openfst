@@ -8,9 +8,30 @@ successful paths have the same input labeling. For this algorithm,
 [epsilon](glossary.md#epsilon) transitions are treated as regular symbols (cf.
 [RmEpsilon](rm_epsilon.md)).
 
-The transducer must be [functional](glossary.md#functional). The weights must be
-(weakly) [left divisible](weight_requirements.md) (valid for TropicalWeight and
-LogWeight for instance) and [zero-sum-free](glossary.md#zero-sum-free).
+The transducer must be [functional](glossary.md#functional).
+
+### Weight requirements
+
+Weights must form a weakly left-divisible
+[left semiring](weight_requirements.md) (`kLeftSemiring`) and be
+[zero-sum-free](glossary.md#zero-sum-free) (e.g., `TropicalWeight` and
+`LogWeight`), using `Plus`, `Times`, `Divide(..., DIVIDE_LEFT)`, `Member()`,
+`Quantize()`, `Hash()`, `Zero()`, `One()`, `operator==`, and `operator!=`. On
+weighted inputs, `Disambiguate` internally composes the input with itself via
+`ComposeFstOptions` without stripping weights, so `kCommutative` is currently
+required for weighted inputs. Transducers lift weights into `GallicWeight` and
+factor them with `FactorWeightFst` (requiring `Weight::ReverseWeight`,
+`NoWeight()`, and `operator<<` via `FromGallicMapper`).
+
+Setting `DisambiguateOptions::weight_threshold` or
+`DisambiguateOptions::state_threshold` additionally requires `kPath`, bounded
+cycle weights ($1 \oplus w = 1$), `NaturalLess`, `ApproxEqual`, `Reverse()`,
+and `NoWeight()` (via [ShortestDistance](shortest_distance.md) and
+[Prune](prune.md)).
+
+At compile time, `Disambiguate` instantiates the transducer `GallicWeight` path
+(via `DeterminizeFst`) even for acceptors, and for `kPath` weights instantiates
+`ShortestDistance` and `Prune` even when thresholds are unset.
 
 ## Usage
 

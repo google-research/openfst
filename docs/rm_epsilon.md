@@ -6,6 +6,18 @@ This operation removes [epsilon](glossary.md#epsilon)-transitions (when both the
 input and output label are an epsilon) from a transducer. The result will be an
 [equivalent](glossary.md#equivalent) FST that has no such epsilon transitions.
 
+The weights must form a [right semiring](weight_requirements.md)
+(`kRightSemiring`) that is $k$-closed on epsilon cycles, and support `Plus`,
+`Times`, `ApproxEqual`, and `Member()`. An acyclic FST with `TopOrderQueue` (or
+`AutoQueue`, which selects it) does not require $k$-closure; delayed
+`RmEpsilonFst` uses `FifoQueue`, and `AutoQueue` also uses `NaturalLess` on
+cyclic inputs with `kPath`. Enabling weight or state pruning
+(`RmEpsilonOptions::weight_threshold` or `RmEpsilonOptions::state_threshold`)
+additionally requires `kPath`, bounded cycle weights ($1 \oplus w = 1$),
+`kLeftSemiring`, `NaturalLess`, `Reverse()`, and `NoWeight()` (via
+[Prune](prune.md)). For `kPath` weights, destructive `RmEpsilon` instantiates
+`Prune` at compile time even when neither threshold is set.
+
 ## Usage
 
 ```cpp
@@ -47,7 +59,7 @@ fstrmepsilon a.fst out.fst
 
 `RmEpsilon:`
 
-*   TIme:
+*   Time:
 
 *   Unweighted: $O(V^2 + V E)$
 
@@ -63,7 +75,7 @@ where $V$ = # of states and $E$ = # of arcs.
 
 `RmEpsilonFst:`
 
-*   TIme:
+*   Time:
 
 *   Unweighted: $O(v^2 + v e)$
 
@@ -82,7 +94,6 @@ efficient usage.
 
 ## References
 
-*   Mehryar Mohri. [Generic Epsilon-Removal and Input Epsilon-Normalization
-    Algorithms for Weighted
-    Transducers](http://www.cs.nyu.edu/~mohri/postscript/ijfcs.ps),
+*   Mehryar Mohri.
+    [Generic Epsilon-Removal and Input Epsilon-Normalization Algorithms for Weighted Transducers](http://www.cs.nyu.edu/~mohri/postscript/ijfcs.ps),
     *International Journal of Computer Science*, 13(1):129-143 (2002).

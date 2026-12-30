@@ -4,9 +4,9 @@
 
 This operation computes the concatenative closure. If `A` transduces string `x`
 to `y` with weight `a`, then the closure transduces `x` to `y` with weight `a`,
-`xx` to `yy` with weight $a \otimes a$, `xxx` to `yyy` with weight $a \otimes
-a \otimes a$, etc. If `closure_type` is `CLOSURE_STAR`, then the empty string
-is transduced to itself with weight $1$ as well.
+`xx` to `yy` with weight $a \otimes a$, `xxx` to `yyy` with weight
+$a \otimes a \otimes a$, etc. If `closure_type` is `CLOSURE_STAR`, then the
+empty string is transduced to itself with weight $1$ as well.
 
 ## Usage
 
@@ -47,7 +47,7 @@ ClosureFst<Arc>(A, CLOSURE_STAR);
 fstclosure a.fst out.fst
 ```
 
-### A+:
+### A⁺:
 
 ![Result of Closure(A, CLOSURE_PLUS).](images/closure3.jpg)
 

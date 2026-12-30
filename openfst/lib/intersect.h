@@ -58,6 +58,11 @@ struct IntersectFstOptions
 // The two arguments must be acceptors. One of the arguments must be
 // label-sorted.
 //
+// Weight requirements: Uses Times, Zero(), One(), operator==, and operator!=.
+// When at least one input is unweighted, kCommutative is not required; when
+// both inputs are weighted, kCommutative is required (IntersectFst does not
+// expose ComposeFstImplOptions::allow_noncommute).
+//
 // Complexity: same as ComposeFst.
 //
 // Caveats: same as ComposeFst.
@@ -132,11 +137,13 @@ class ArcIterator<IntersectFst<Arc>> : public ArcIterator<ComposeFst<Arc>> {
 using StdIntersectFst = IntersectFst<StdArc>;
 
 // Computes the intersection (Hadamard product) of two FSAs. This version
-// writes the intersection to an output MurableFst. Only strings that are in
+// writes the intersection to an output MutableFst. Only strings that are in
 // both automata are retained in the result.
 //
 // The two arguments must be acceptors. One of the arguments must be
 // label-sorted.
+//
+// Weight requirements: Same as IntersectFst.
 //
 // Complexity: same as Compose.
 //

@@ -54,10 +54,14 @@ class WeightApproxEqual {
 };
 
 // Tests if two FSTs have the same states and arcs in the same order (when
-// etype & kEqualFst); optionally, also checks equality of FST types
+// etype & kEqualFsts); optionally, also checks equality of FST types
 // (etype & kEqualFstTypes) and compatibility of stored properties
 // (etype & kEqualCompatProperties) and of symbol tables
 // (etype & kEqualCompatSymbols).
+//
+// Weight requirements: Structural only (uses operator<< for VLOG diagnostics;
+// the delta overloads below default to WeightApproxEqual, requiring
+// ApproxEqual).
 template <class Arc, class WeightEqual>
 bool Equal(const Fst<Arc>& fst1, const Fst<Arc>& fst2, WeightEqual weight_equal,
            uint8_t etype = kEqualFsts) {

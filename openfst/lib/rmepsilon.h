@@ -300,6 +300,14 @@ void RmEpsilonState<Arc, Queue>::ExpandImpl(typename Arc::StateId source) {
 // epsilon-closure computation (it is left empty when the unweighted idempotent
 // right-semiring fast path is taken). The state queue discipline and
 // convergence delta are taken in the options argument.
+//
+// Weight requirements: Requires a right semiring (kRightSemiring) that is
+// k-closed on epsilon cycles, along with Plus, Times, ApproxEqual, and
+// Member() (k-closure is not required on acyclic FSTs with TopOrderQueue).
+// Setting opts.weight_threshold or opts.state_threshold additionally requires
+// kPath, bounded cycle weights (Plus(weight, Weight::One()) == Weight::One()),
+// kLeftSemiring, NaturalLess, Reverse(), and NoWeight() (via Prune). For kPath
+// weights, Prune is instantiated at compile time regardless of thresholds.
 template <class Arc, class Queue>
 void RmEpsilon(MutableFst<Arc>* fst,
                std::vector<typename Arc::Weight>* distance,
@@ -410,6 +418,11 @@ void RmEpsilon(MutableFst<Arc>* fst,
 // FST that has no such epsilon transitions. This version modifies its
 // input. It has a simplified interface; see above for a version that
 // allows finer control.
+//
+// Weight requirements: Same as the RmEpsilonOptions overload above (uses
+// AutoQueue, which selects TopOrderQueue on acyclic FSTs and uses NaturalLess
+// on cyclic inputs with kPath, or LifoQueue on unweighted FSTs when
+// kIdempotent and kRightSemiring are set).
 //
 // Complexity:
 //
@@ -585,6 +598,9 @@ class RmEpsilonFstImpl : public CacheImpl<Arc> {
 // epsilon) from a transducer. The result will be an equivalent FST that has no
 // such epsilon transitions. This version is a
 // delayed FST.
+//
+// Weight requirements: Same as the RmEpsilonOptions overload above (uses
+// FifoQueue, without pruning).
 //
 // Complexity:
 //

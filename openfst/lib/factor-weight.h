@@ -456,6 +456,9 @@ class FactorWeightFstImpl : public CacheImpl<Arc> {
 //
 // This class attaches interface to implementation and handles reference
 // counting, delegating most methods to ImplToFst.
+//
+// Weight requirements: Uses Zero(), One(), Times, Quantize(), Hash(),
+// operator==, and operator!= (plus whatever FactorIterator uses).
 template <class A, class FactorIterator>
 class FactorWeightFst
     : public ImplToFst<internal::FactorWeightFstImpl<A, FactorIterator>> {

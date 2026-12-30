@@ -128,6 +128,9 @@ class ComplementFstImpl : public FstImpl<A> {
 //
 // This class attaches interface to implementation and handles
 // reference counting, delegating most methods to ImplToFst.
+//
+// Weight requirements: Structural only (uses Zero(), One(), operator==, and
+// operator!=).
 template <class A>
 class ComplementFst : public ImplToFst<internal::ComplementFstImpl<A>> {
   using Base = ImplToFst<internal::ComplementFstImpl<A>>;

@@ -9,16 +9,28 @@ weights, irrespective of ordering. In other words, `Isomorphic(A, B)` is true if
 and only if the states of A can be renumbered and the transitions leaving each
 state reordered so that [Equal(A, B)](equal.md) is true.
 
+`Isomorphic` compares weights with `ApproxEqual` and uses `operator<<` for
+`VLOG` diagnostics. For arc sorting, it branches at compile time on
+`IsIdempotent<Weight>`: when `kIdempotent` is set, it orders arcs with
+`NaturalLess` (implemented via `Plus`, `operator==`, and `operator!=`); this
+requires `NaturalLess` to be a strict weak ordering, which is guaranteed by
+`kPath` but not by `kIdempotent` alone. When `kIdempotent` is not set, it orders
+arcs by `Quantize(delta).Hash()` and detects hash collisions with `operator!=`
+(raising an error if unequal quantized weights hash to the same value). See
+[FST Weight Requirements](weight_requirements.md).
+
 ## Usage
 
 ```cpp
 template <class Arc>
 bool Isomorphic(const Fst<Arc> &fst1,
                 const Fst<Arc> &fst2,
-                double delta = kDelta);
+                float delta = kDelta);
 ```
 
-fstisomorphic a.fst b.fst |
+```bash
+fstisomorphic a.fst b.fst
+```
 
 ## Examples
 

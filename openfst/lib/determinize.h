@@ -1181,9 +1181,18 @@ class DeterminizeFstImpl : public DeterminizeFstImplBase<Arc> {
 // For this algorithm, epsilon transitions are treated as regular
 // symbols (cf. RmEpsilon).
 //
-// The transducer must be functional. The weights must be (weakly) left
-// divisible (valid for TropicalWeight and LogWeight for instance) and be
-// zero-sum-free if for all a, b: (Plus(a, b) == 0) => a = b = 0.
+// The transducer must be functional.
+//
+// Weight requirements: Requires a weakly left-divisible left semiring
+// (kLeftSemiring, Plus, Times, and Divide(..., DIVIDE_LEFT)), zero-sum-free
+// weights (for all a, b: Plus(a, b) == Zero() implies a == Zero() and
+// b == Zero()), Member(), Quantize(), and Hash(). Transducers additionally
+// lift weights into GallicWeight and factor them with FactorWeightFst
+// (requiring Weight::ReverseWeight, NoWeight(), and operator<< via
+// FromGallicMapper). Setting opts.type to DETERMINIZE_DISAMBIGUATE
+// additionally requires kPath. The 1- and 2-argument constructors check
+// kAcceptor at runtime and instantiate the transducer GallicWeight path even
+// for acceptors (only the 4-argument acceptor-only constructor avoids it).
 //
 // Complexity:
 //
@@ -1413,8 +1422,14 @@ struct DeterminizeOptions {
 // transitions with the same input label. For this algorithm, epsilon
 // transitions are treated as regular symbols (cf. RmEpsilon).
 //
-// The transducer must be functional. The weights must be (weakly)
-// left divisible (valid for TropicalWeight and LogWeight).
+// The transducer must be functional.
+//
+// Weight requirements: Same as DeterminizeFst. Setting opts.weight_threshold
+// or opts.state_threshold additionally requires kPath, bounded cycle weights
+// (Plus(weight, Weight::One()) == Weight::One()), NaturalLess, ApproxEqual,
+// Reverse(), and NoWeight() (via ShortestDistance and Prune). For kPath
+// weights, ShortestDistance and Prune are instantiated at compile time even
+// when thresholds are unset.
 //
 // Complexity:
 //

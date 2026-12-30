@@ -66,6 +66,8 @@ struct InvertMapper {
 //   Space: O(1)
 //
 // where V is the number of states and E is the number of arcs.
+//
+// Weight requirements: Structural only (copies weights unchanged).
 template <class Arc>
 inline void Invert(const Fst<Arc>& ifst, MutableFst<Arc>* ofst) {
   std::unique_ptr<const SymbolTable> input(
@@ -100,6 +102,8 @@ inline void Invert(MutableFst<Arc>* fst) {
 // where v is the number of states visited and e is the number of arcs visited.
 // Constant time and to visit an input state or arc is assumed and exclusive of
 // caching.
+//
+// Weight requirements: Structural only (copies weights unchanged).
 template <class A>
 class InvertFst : public ArcMapFst<A, A, InvertMapper<A>> {
   using Base = ArcMapFst<A, A, InvertMapper<A>>;

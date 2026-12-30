@@ -59,6 +59,10 @@ struct DifferenceFstOptions
 // unweighted, epsilon-free, deterministic acceptor. One of the arguments must
 // be label-sorted.
 //
+// Weight requirements: Uses Times, Zero(), One(), operator==, and operator!=
+// (via ComplementFst and ComposeFst). Because the second input must be
+// unweighted, kCommutative is not required.
+//
 // Complexity: same as ComposeFst.
 //
 // Caveats: same as ComposeFst.
@@ -163,6 +167,8 @@ using DifferenceOptions = ComposeOptions;
 // The first argument must be an acceptor; the second argument must be an
 // unweighted, epsilon-free, deterministic acceptor. One of the arguments must
 // be label-sorted.
+//
+// Weight requirements: Same as DifferenceFst.
 //
 // Complexity: same as Compose.
 //

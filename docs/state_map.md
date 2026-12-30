@@ -13,38 +13,49 @@ combines arcs with the same input label, output label and destination state,
 A list of available state mappers and instructions on how to create them are
 given [here](advanced_usage.md#state-mappers).
 
+[Weight requirements](weight_requirements.md) depend on the mapper:
+
+*   `IdentityStateMapper`: structural only (copies weights unchanged).
+*   `ArcUniqueMapper`: `operator==`.
+*   `ArcSumMapper`: `Plus` (additive monoid; does not require `Times`,
+    distributivity, or $k$-closure).
+
 ## Usage
 
 ```cpp
 template <class Arc, class StateMapper>
-StateMap(MutableFst<Arc> *fst, StateMapper *mapper);
+void StateMap(MutableFst<Arc> *fst, StateMapper *mapper);
 ```
 
 ```cpp
 template <class Arc, class StateMapper>
-StateMap(MutableFst<Arc> *fst, StateMapper mapper);
+void StateMap(MutableFst<Arc> *fst, StateMapper mapper);
 ```
 
 ```cpp
-template <class Arc, class StateMapper>
-StateMap(const Fst<Arc> &ifst, MutableFst<Arc> *ofst, StateMapper *mapper);
+template <class FromArc, class ToArc, class StateMapper>
+void StateMap(const Fst<FromArc> &ifst, MutableFst<ToArc> *ofst,
+              StateMapper *mapper);
 ```
 
 ```cpp
-template <class Arc, class StateMapper>
-StateMap(const Fst<Arc> &ifst, MutableFst<Arc> *ofst, StateMapper mapper);
+template <class FromArc, class ToArc, class StateMapper>
+void StateMap(const Fst<FromArc> &ifst, MutableFst<ToArc> *ofst,
+              StateMapper mapper);
 ```
 
 ```cpp
-template <class Arc, class StateMapper> StateMapFst<Arc>::
-StateMapFst(const Fst<A> &fst, StateMapper *mapper);
+template <class FromArc, class ToArc, class StateMapper>
+StateMapFst<FromArc, ToArc, StateMapper>::StateMapFst(const Fst<FromArc> &fst,
+                                                      StateMapper *mapper);
 ```
 
 [`StateMapFst`](https://www.openfst.org/doxygen/fst/html/classfst_1_1StateMapFst.html)
 
 ```cpp
-template <class Arc, class StateMapper> StateMapFst<Arc>::
-StateMapFst(const Fst<A> &fst, const StateMapper &mapper);
+template <class FromArc, class ToArc, class StateMapper>
+StateMapFst<FromArc, ToArc, StateMapper>::StateMapFst(
+    const Fst<FromArc> &fst, const StateMapper &mapper);
 ```
 
 ```bash
@@ -95,8 +106,8 @@ mapper and $m$ = total memory usage for the mapper. Constant time and space to
 visit an input state is assumed and exclusive of
 [caching](advanced_usage.md#caching).
 
-For instance in the case of `ArcSumMap`, we have $c = O(D \log(D))$ and $m =
-O(D)$, where $D$ = maximum out-degree.
+For instance in the case of `ArcSumMapper`, we have $c = O(D \log(D))$ and
+$m = O(D)$, where $D$ = maximum out-degree.
 
 ## See Also
 

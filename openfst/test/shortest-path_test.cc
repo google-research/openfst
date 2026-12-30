@@ -19,21 +19,31 @@
 
 #include "openfst/lib/shortest-path.h"
 
+#include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <istream>
+#include <limits>
 #include <memory>
+#include <ostream>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "openfst/compat/file_path.h"
 #include "gtest/gtest.h"
+#include "absl/base/no_destructor.h"
+#include "absl/flags/flag.h"
+#include "absl/flags/reflection.h"
 #include "absl/log/log.h"
 #include "openfst/lib/arc.h"
 #include "openfst/lib/arcfilter.h"
 #include "openfst/lib/equal.h"
 #include "openfst/lib/float-weight.h"
 #include "openfst/lib/fst.h"
+#include "openfst/lib/properties.h"
 #include "openfst/lib/queue.h"
+#include "openfst/lib/util.h"
 #include "openfst/lib/vector-fst.h"
 #include "openfst/lib/verify.h"
 #include "openfst/lib/weight.h"
@@ -379,6 +389,100 @@ TEST(SingleShortestPathTest, EmptyFstClearsDistance) {
   ShortestPath(empty, &ofst, &distance, sopts);
   EXPECT_TRUE(distance.empty());
   EXPECT_EQ(ofst.Start(), kNoStateId);
+}
+
+// Minimal right-only path semiring without kLeftSemiring, ReverseWeight,
+// Reverse(), Divide, Quantize(), Hash(), ApproxEqual, or NoWeight().
+class RightOnlyPathWeight {
+ public:
+  RightOnlyPathWeight() = default;
+  explicit constexpr RightOnlyPathWeight(float value) : value_(value) {}
+
+  static constexpr RightOnlyPathWeight Zero() {
+    return RightOnlyPathWeight(std::numeric_limits<float>::infinity());
+  }
+  static constexpr RightOnlyPathWeight One() {
+    return RightOnlyPathWeight(0.0f);
+  }
+  static const std::string& Type() {
+    static const absl::NoDestructor<std::string> type("right_only_path");
+    return *type;
+  }
+  static constexpr uint64_t Properties() {
+    return kRightSemiring | kIdempotent | kPath;
+  }
+
+  float Value() const { return value_; }
+  bool Member() const { return !std::isnan(value_); }
+
+  std::istream& Read(std::istream& strm) {
+    return strm.read(reinterpret_cast<char*>(&value_), sizeof(value_));
+  }
+  std::ostream& Write(std::ostream& strm) const {
+    return strm.write(reinterpret_cast<const char*>(&value_), sizeof(value_));
+  }
+
+ private:
+  float value_ = std::numeric_limits<float>::infinity();
+};
+
+bool operator==(const RightOnlyPathWeight& w1, const RightOnlyPathWeight& w2) {
+  return w1.Value() == w2.Value();
+}
+
+bool operator!=(const RightOnlyPathWeight& w1, const RightOnlyPathWeight& w2) {
+  return !(w1 == w2);
+}
+
+RightOnlyPathWeight Plus(const RightOnlyPathWeight& w1,
+                         const RightOnlyPathWeight& w2) {
+  if (!w1.Member() || !w2.Member()) {
+    return RightOnlyPathWeight(std::numeric_limits<float>::quiet_NaN());
+  }
+  return w1.Value() < w2.Value() ? w1 : w2;
+}
+
+RightOnlyPathWeight Times(const RightOnlyPathWeight& w1,
+                          const RightOnlyPathWeight& w2) {
+  if (!w1.Member() || !w2.Member()) {
+    return RightOnlyPathWeight(std::numeric_limits<float>::quiet_NaN());
+  }
+  if (w1 == RightOnlyPathWeight::Zero() || w2 == RightOnlyPathWeight::Zero()) {
+    return RightOnlyPathWeight::Zero();
+  }
+  return RightOnlyPathWeight(w1.Value() + w2.Value());
+}
+
+std::ostream& operator<<(std::ostream& strm, const RightOnlyPathWeight& w) {
+  return strm << w.Value();
+}
+
+TEST(SingleShortestPathTest, RightOnlyPathSemiringCompilesForSingleShortest) {
+  using RightOnlyArc = ArcTpl<RightOnlyPathWeight>;
+  VectorFst<RightOnlyArc> ifst;
+  ifst.AddStates(3);
+  ifst.SetStart(0);
+  ifst.SetFinal(1, RightOnlyPathWeight(4.0f));
+  ifst.SetFinal(2, RightOnlyPathWeight(1.5f));
+  ifst.AddArc(0, RightOnlyArc(1, 1, RightOnlyPathWeight(2.0f), 1));
+  ifst.AddArc(0, RightOnlyArc(2, 2, RightOnlyPathWeight(3.0f), 2));
+
+  VectorFst<RightOnlyArc> ofst;
+  ShortestPath(ifst, &ofst);
+  ASSERT_TRUE(Verify(ofst));
+  ASSERT_NE(ofst.Start(), kNoStateId);
+  ASSERT_EQ(ofst.NumArcs(ofst.Start()), 1);
+  ArcIterator<VectorFst<RightOnlyArc>> aiter(ofst, ofst.Start());
+  EXPECT_EQ(aiter.Value().ilabel, 2);
+  EXPECT_EQ(aiter.Value().weight, RightOnlyPathWeight(3.0f));
+  EXPECT_EQ(ofst.Final(aiter.Value().nextstate), RightOnlyPathWeight(1.5f));
+
+  // nshortest > 1 is not supported without kSemiring and reports kError.
+  const absl::FlagSaver fs;
+  absl::SetFlag(&FLAGS_fst_error_fatal, false);
+  VectorFst<RightOnlyArc> nbest;
+  ShortestPath(ifst, &nbest, /*nshortest=*/2);
+  EXPECT_EQ(nbest.Properties(kError, false), kError);
 }
 
 }  // namespace
