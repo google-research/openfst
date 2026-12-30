@@ -25,13 +25,35 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <type_traits>
 
+#include "absl/base/attributes.h"
+#include "absl/base/optimization.h"
 #include "openfst/lib/fst.h"
 #include "openfst/lib/impl-to-fst.h"
 #include "openfst/lib/symbol-table.h"
 #include "openfst/lib/test-properties.h"
 
 namespace fst {
+
+namespace impl_to_fst_internal {
+
+// Outlined so `ImplToFst::Properties(mask, /*test=*/false)` stays a leaf
+// function without spilling callee-saved registers when `impl_->Properties`
+// is devirtualized and inlined, and so `UpdateProperties` is emitted once per
+// `Arc` type rather than once per `ImplToFst` instantiation.
+template <class Arc>
+ABSL_ATTRIBUTE_NOINLINE uint64_t TestAndUpdateProperties(
+    const Fst<Arc>& fst, internal::FstImplBase* impl, uint64_t mask) {
+  uint64_t knownprops;
+  const uint64_t testprops = internal::TestProperties(fst, mask, &knownprops);
+  // Properties is a const member function, but can set the cached
+  // properties. UpdateProperties does this thread-safely via atomics.
+  impl->UpdateProperties(testprops, knownprops);
+  return testprops & mask;
+}
+
+}  // namespace impl_to_fst_internal
 
 // This is a helper class template useful for attaching an FST interface to
 // its implementation, handling reference counting.
@@ -63,16 +85,21 @@ class ImplToFst : public FST {
   // Note that this is a const function, but can set the Impl's properties
   // when test is true.
   uint64_t Properties(uint64_t mask, bool test) const override {
-    if (test) {
-      uint64_t knownprops,
-          testprops = internal::TestProperties(*this, mask, &knownprops);
-      // Properties is a const member function, but can set the cached
-      // properties. UpdateProperties does this thread-safely via atomics.
-      impl_->UpdateProperties(testprops, knownprops);
-      return testprops & mask;
-    } else {
-      return impl_->Properties(mask);
+    if (ABSL_PREDICT_FALSE(test)) {
+      if constexpr (std::is_base_of_v<internal::FstImplBase, Impl>) {
+        return impl_to_fst_internal::TestAndUpdateProperties(*this, impl_.get(),
+                                                             mask);
+      } else {
+        uint64_t knownprops;
+        const uint64_t testprops =
+            internal::TestProperties(*this, mask, &knownprops);
+        // Properties is a const member function, but can set the cached
+        // properties. UpdateProperties does this thread-safely via atomics.
+        impl_->UpdateProperties(testprops, knownprops);
+        return testprops & mask;
+      }
     }
+    return impl_->Properties(mask);
   }
 
   const std::string& Type() const override { return impl_->Type(); }

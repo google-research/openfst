@@ -966,7 +966,7 @@ namespace internal {
 // Fst data storage (CompactArcStore by default) and Fst cache.
 // C's copy constructor must make a thread-safe copy.
 template <class Arc, class C, class CacheStore = DefaultCacheStore<Arc>>
-class CompactFstImpl
+class CompactFstImpl final
     : public CacheBaseImpl<typename CacheStore::State, CacheStore> {
  public:
   using Weight = typename Arc::Weight;

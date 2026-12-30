@@ -711,7 +711,7 @@ class FlatDeterminizeStateTable {
 
 // Implementation of delayed determinization for weighted acceptors.
 template <class Arc, class CommonDivisor, class Filter, class StateTable>
-class DeterminizeFsaImpl : public DeterminizeFstImplBase<Arc> {
+class DeterminizeFsaImpl final : public DeterminizeFstImplBase<Arc> {
  public:
   using Label = typename Arc::Label;
   using StateId = typename Arc::StateId;
@@ -1078,7 +1078,7 @@ const CommonDivisor DeterminizeFsaImpl<Arc, CommonDivisor, Filter,
 // determinization above to determinize that acceptor.
 template <class Arc, GallicType G, class CommonDivisor, class Filter,
           class StateTable>
-class DeterminizeFstImpl : public DeterminizeFstImplBase<Arc> {
+class DeterminizeFstImpl final : public DeterminizeFstImplBase<Arc> {
  public:
   using Label = typename Arc::Label;
   using StateId = typename Arc::StateId;

@@ -57,7 +57,7 @@ namespace internal {
 // States and arcs each implemented by single arrays, templated on the
 // Arc definition. Unsigned is used to represent indices into the arc array.
 template <class A, class Unsigned>
-class ConstFstImpl : public FstImpl<A> {
+class ConstFstImpl final : public FstImpl<A> {
  public:
   using Arc = A;
   using StateId = typename Arc::StateId;

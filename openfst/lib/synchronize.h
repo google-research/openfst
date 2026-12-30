@@ -47,7 +47,7 @@ namespace internal {
 // TODO: Refactor to guarantee thread-safety.
 
 template <class Arc>
-class SynchronizeFstImpl : public CacheImpl<Arc> {
+class SynchronizeFstImpl final : public CacheImpl<Arc> {
  public:
   using Label = typename Arc::Label;
   using StateId = typename Arc::StateId;

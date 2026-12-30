@@ -373,7 +373,7 @@ EditFstData<A, WrappedFstT, MutableFstT>::Read(std::istream& strm,
 //     thread-safe for reading (VectorFst, for example, has this property)
 template <typename A, typename WrappedFstT = ExpandedFst<A>,
           typename MutableFstT = VectorFst<A>>
-class EditFstImpl : public FstImpl<A> {
+class EditFstImpl final : public FstImpl<A> {
  public:
   using Arc = A;
   using StateId = typename Arc::StateId;

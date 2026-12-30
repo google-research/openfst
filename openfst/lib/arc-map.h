@@ -360,7 +360,7 @@ using IsDefaultConstructibleExpandedNoSuperfinalArcMapper =
 // calling its `NumStates()` method will not compile.
 template <class A, class B, class C, class CacheStore = DefaultCacheStore<B>,
           bool is_expanded = false>
-class ArcMapFstImpl
+class ArcMapFstImpl final
     : public CacheBaseImpl<typename CacheStore::State, CacheStore> {
  public:
   using Arc = B;

@@ -467,7 +467,7 @@ namespace internal {
 // transition network represented as label/FST pairs with dynamic replacable
 // arcs.
 template <class Arc, class StateTable, class CacheStore>
-class ReplaceFstImpl
+class ReplaceFstImpl final
     : public CacheBaseImpl<typename CacheStore::State, CacheStore> {
  public:
   using Label = typename Arc::Label;

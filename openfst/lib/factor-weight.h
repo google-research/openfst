@@ -225,7 +225,7 @@ namespace internal {
 
 // Implementation class for FactorWeight
 template <class Arc, class FactorIterator>
-class FactorWeightFstImpl : public CacheImpl<Arc> {
+class FactorWeightFstImpl final : public CacheImpl<Arc> {
  public:
   using Label = typename Arc::Label;
   using StateId = typename Arc::StateId;
