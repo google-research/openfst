@@ -548,6 +548,11 @@ class ArcIterator<ConstFst<Arc, Unsigned>> {
   void SetFlags(uint8_t, uint8_t) {}
 
  private:
+  friend size_t OpenFstInternalNumArcs(arc_iterator_internal::NumArcsTag,
+                                       const ArcIterator* aiter) {
+    return aiter->narcs_;
+  }
+
   const Arc* arcs_;
   size_t narcs_;
   size_t i_;

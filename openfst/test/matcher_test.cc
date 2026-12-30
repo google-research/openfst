@@ -20,7 +20,9 @@
 #include "openfst/lib/matcher.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -33,6 +35,7 @@
 #include "openfst/lib/arc.h"
 #include "openfst/lib/arcsort.h"
 #include "openfst/lib/cache.h"
+#include "openfst/lib/compact-fst.h"
 #include "openfst/lib/compose-filter.h"
 #include "openfst/lib/compose.h"
 #include "openfst/lib/const-fst.h"
@@ -43,6 +46,7 @@
 #include "openfst/lib/matcher-fst.h"
 #include "openfst/lib/properties.h"
 #include "openfst/lib/relabel.h"
+#include "openfst/lib/symbol-table.h"
 #include "openfst/lib/util.h"
 #include "openfst/lib/vector-fst.h"
 #include "openfst/lib/verify.h"
@@ -740,6 +744,125 @@ TEST_F(MatcherTest, MatcherFstCustomDataSpecializations) {
   EXPECT_EQ(lmatcher.GetFst().NumStates(), cfst.NumStates());
   EXPECT_NE(lmatcher.Flags() & kInputLookAheadMatcher, 0u);
   IterateAndMatch(lmatcher.GetFst(), &lmatcher);
+}
+
+// Wraps an FST to count `NumArcs(StateId)` calls and optionally force
+// `InitArcIterator` through an `ArcIteratorBase` fallback.
+class CountingNumArcsFst : public StdFst {
+ public:
+  CountingNumArcsFst(const StdFst& fst, bool use_base_iterator)
+      : fst_(fst), use_base_iterator_(use_base_iterator) {}
+
+  StateId Start() const override { return fst_.Start(); }
+  Weight Final(StateId s) const override { return fst_.Final(s); }
+  size_t NumArcs(StateId s) const override {
+    ++num_arcs_calls_;
+    return fst_.NumArcs(s);
+  }
+  size_t NumInputEpsilons(StateId s) const override {
+    return fst_.NumInputEpsilons(s);
+  }
+  size_t NumOutputEpsilons(StateId s) const override {
+    return fst_.NumOutputEpsilons(s);
+  }
+  uint64_t Properties(uint64_t mask, bool test) const override {
+    return fst_.Properties(mask, test);
+  }
+  const std::string& Type() const override { return fst_.Type(); }
+  CountingNumArcsFst* Copy(bool safe = false) const override {
+    return new CountingNumArcsFst(fst_, use_base_iterator_);
+  }
+  const SymbolTable* InputSymbols() const override {
+    return fst_.InputSymbols();
+  }
+  const SymbolTable* OutputSymbols() const override {
+    return fst_.OutputSymbols();
+  }
+  void InitStateIterator(StateIteratorData<Arc>* data) const override {
+    fst_.InitStateIterator(data);
+  }
+  void InitArcIterator(StateId s, ArcIteratorData<Arc>* data) const override {
+    if (!use_base_iterator_) {
+      fst_.InitArcIterator(s, data);
+      return;
+    }
+    class DelegatingArcIteratorBase : public ArcIteratorBase<Arc> {
+     public:
+      DelegatingArcIteratorBase(const StdFst& fst, StateId state)
+          : aiter_(fst, state) {}
+      bool Done() const override { return aiter_.Done(); }
+      const Arc& Value() const override { return aiter_.Value(); }
+      void Next() override { aiter_.Next(); }
+      size_t Position() const override { return aiter_.Position(); }
+      void Reset() override { aiter_.Reset(); }
+      void Seek(size_t a) override { aiter_.Seek(a); }
+      uint8_t Flags() const override { return aiter_.Flags(); }
+      void SetFlags(uint8_t flags, uint8_t mask) override {
+        aiter_.SetFlags(flags, mask);
+      }
+
+     private:
+      ArcIterator<StdFst> aiter_;
+    };
+    data->base = std::make_unique<DelegatingArcIteratorBase>(fst_, s);
+  }
+
+  size_t num_arcs_calls() const { return num_arcs_calls_; }
+
+ private:
+  const StdFst& fst_;
+  bool use_base_iterator_;
+  mutable size_t num_arcs_calls_ = 0;
+};
+
+TEST_F(MatcherTest, SortedMatcherAvoidsRedundantNumArcsLookup) {
+  const StdConstFst cfst(*lm_fst_);
+  const StdCompactAcceptorFst compact_fst(*lm_fst_);
+  const ArcSortFst<StdArc, ILabelCompare<StdArc>> sorted_fst(
+      *lm_fst_, ILabelCompare<Arc>());
+  const StdArcLookAheadFst la_fst(*lm_fst_);
+  const StateId start = lm_fst_->Start();
+  const size_t expected_narcs = lm_fst_->NumArcs(start);
+  EXPECT_EQ(
+      arc_iterator_internal::TryNumArcs(ArcIterator<StdConstFst>(cfst, start)),
+      expected_narcs);
+  EXPECT_EQ(arc_iterator_internal::TryNumArcs(
+                ArcIterator<StdVectorFst>(*lm_fst_, start)),
+            expected_narcs);
+  EXPECT_EQ(arc_iterator_internal::TryNumArcs(
+                ArcIterator<StdCompactAcceptorFst>(compact_fst, start)),
+            expected_narcs);
+  EXPECT_EQ(arc_iterator_internal::TryNumArcs(
+                ArcIterator<ArcSortFst<StdArc, ILabelCompare<StdArc>>>(
+                    sorted_fst, start)),
+            expected_narcs);
+  EXPECT_EQ(arc_iterator_internal::TryNumArcs(
+                ArcIterator<StdArcLookAheadFst>(la_fst, start)),
+            expected_narcs);
+  IterativeTest<SortedMatcher<StdConstFst>>(cfst, /*count=*/1);
+  IterativeTest<SortedMatcher<StdVectorFst>>(*lm_fst_, /*count=*/1);
+  IterativeTest<SortedMatcher<StdCompactAcceptorFst>>(compact_fst, /*count=*/1);
+  IterativeTest<SortedMatcher<ArcSortFst<StdArc, ILabelCompare<StdArc>>>>(
+      sorted_fst, /*count=*/1);
+
+  // Generic `StdFst` backed by contiguous `ArcIteratorData::arcs` should not
+  // call `NumArcs(s)` during `SortedMatcher::SetState`.
+  const CountingNumArcsFst direct_fst(cfst, /*use_base_iterator=*/false);
+  EXPECT_EQ(
+      arc_iterator_internal::TryNumArcs(ArcIterator<StdFst>(direct_fst, start)),
+      expected_narcs);
+  SortedMatcher<StdFst> direct_matcher(&direct_fst, MATCH_INPUT);
+  IterateAndMatch(direct_fst, &direct_matcher);
+  EXPECT_EQ(direct_fst.num_arcs_calls(), 0u);
+
+  // Generic `StdFst` backed by an `ArcIteratorBase` falls back to `NumArcs(s)`.
+  const CountingNumArcsFst base_fst(cfst, /*use_base_iterator=*/true);
+  EXPECT_EQ(
+      arc_iterator_internal::TryNumArcs(ArcIterator<StdFst>(base_fst, start)),
+      std::nullopt);
+  SortedMatcher<StdFst> base_matcher(&base_fst, MATCH_INPUT);
+  IterateAndMatch(base_fst, &base_matcher);
+  EXPECT_GT(base_fst.num_arcs_calls(), 0u);
 }
 
 }  // namespace

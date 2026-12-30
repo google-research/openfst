@@ -538,6 +538,33 @@ struct ArcIteratorData {
                               // `narcs`-length `arcs` array if non-null.
 };
 
+namespace arc_iterator_internal {
+
+// Tag for hidden-friend ADL hooks on `ArcIterator` specializations that can
+// expose their arc count in O(1) directly from the iterator. Binding hooks to
+// the `ArcIterator` class (rather than specializing traits on `FST`) ensures
+// more-specialized external `ArcIterator<FST>` specializations and forwarding
+// subclasses automatically get the right hook.
+struct NumArcsTag {};
+
+// Fallback for `ArcIterator` specializations without a hidden-friend hook.
+// Derived-to-base pointer conversion (`const Derived*` -> `const Base*`) ranks
+// strictly better than conversion to `const void*` ([over.ics.rank]), so
+// forwarding subclasses (`MatcherFst`, `ArcSortFst`, etc.) inherit their base
+// iterator's hook.
+inline std::optional<size_t> OpenFstInternalNumArcs(NumArcsTag, const void*) {
+  return std::nullopt;
+}
+
+// Returns the arc count in O(1) if `aiter` exposes it, or `std::nullopt` if
+// the caller must fall back to `NumArcs(fst, s)`.
+template <class Iter>
+std::optional<size_t> TryNumArcs(const Iter& aiter) {
+  return OpenFstInternalNumArcs(NumArcsTag{}, &aiter);
+}
+
+}  // namespace arc_iterator_internal
+
 // Generic arc iterator, templated on the FST definition (a wrapper around a
 // pointer to a specific one). Here is a typical use:
 //
@@ -613,6 +640,12 @@ class ArcIterator {
   }
 
  private:
+  friend std::optional<size_t> OpenFstInternalNumArcs(
+      arc_iterator_internal::NumArcsTag, const ArcIterator* aiter) {
+    if (aiter->data_.base) return std::nullopt;
+    return aiter->data_.narcs;
+  }
+
   ArcIteratorData<Arc> data_;
   size_t i_ = 0;
 };

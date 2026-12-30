@@ -1243,6 +1243,11 @@ class CacheArcIterator {
   void SetFlags(uint8_t flags, uint8_t mask) {}
 
  private:
+  friend size_t OpenFstInternalNumArcs(arc_iterator_internal::NumArcsTag,
+                                       const CacheArcIterator* aiter) {
+    return aiter->state_->NumArcs();
+  }
+
   const State* state_;
   size_t i_;
 

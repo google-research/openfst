@@ -261,6 +261,11 @@ class ArcIterator<ExpanderFst<Expander, Cache>> {
   void SetFlags(uint8_t, uint8_t) {}
 
  private:
+  friend size_t OpenFstInternalNumArcs(arc_iterator_internal::NumArcsTag,
+                                       const ArcIterator* aiter) {
+    return static_cast<size_t>(aiter->narcs_);
+  }
+
   const Arc* arcs_ = nullptr;
   int32_t narcs_ = 0;
   int32_t i_ = 0;
