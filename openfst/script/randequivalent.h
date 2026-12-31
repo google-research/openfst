@@ -22,13 +22,17 @@
 #include <optional>
 #include <random>
 #include <tuple>
+#include <type_traits>
 #include <variant>
 
 #include "absl/random/bit_gen_ref.h"
 #include "absl/random/random.h"
+#include "openfst/lib/arc.h"
+#include "openfst/lib/float-weight.h"
 #include "openfst/lib/fst.h"
 #include "openfst/lib/randequivalent.h"
 #include "openfst/lib/randgen.h"
+#include "openfst/lib/util.h"
 #include "openfst/lib/weight.h"
 #include "openfst/script/arg-packs.h"
 #include "openfst/script/fst-class.h"
@@ -46,47 +50,77 @@ using FstRandEquivalentArgs = WithReturnValue<bool, FstRandEquivalentInnerArgs>;
 
 template <class Arc>
 void RandEquivalent(FstRandEquivalentArgs* args) {
-  const Fst<Arc>& fst1 = *std::get<0>(args->args).GetFst<Arc>();
-  const Fst<Arc>& fst2 = *std::get<1>(args->args).GetFst<Arc>();
-  const int32_t npath = std::get<2>(args->args);
-  const auto& opts = std::get<3>(args->args);
-  const float delta = std::get<4>(args->args);
-
-  const std::optional<uint64_t> seed = std::get<5>(args->args);
-  std::variant<std::monostate, absl::BitGen, std::mt19937_64> bit_gen;
-  if (seed.has_value()) {
-    bit_gen.emplace<std::mt19937_64>(*seed);
+  using Weight = typename Arc::Weight;
+  if constexpr ((Weight::Properties() & kRightSemiring) == 0 &&
+                (ReverseArc<Arc>::Weight::Properties() & kRightSemiring) == 0) {
+    FSTERROR() << "RandEquivalent: Weight needs to be left or right "
+               << "distributive: " << Weight::Type();
+    args->retval = false;
+    return;
   } else {
-    bit_gen.emplace<absl::BitGen>();
-  }
-  absl::BitGenRef bit_gen_ref =
-      seed.has_value() ? absl::BitGenRef(std::get<std::mt19937_64>(bit_gen))
-                       : absl::BitGenRef(std::get<absl::BitGen>(bit_gen));
+    const Fst<Arc>& fst1 = *std::get<0>(args->args).GetFst<Arc>();
+    const Fst<Arc>& fst2 = *std::get<1>(args->args).GetFst<Arc>();
+    const int32_t npath = std::get<2>(args->args);
+    const auto& opts = std::get<3>(args->args);
+    const float delta = std::get<4>(args->args);
 
-  switch (opts.selector) {
-    case RandArcSelection::UNIFORM: {
-      const UniformArcSelector<Arc> selector;
-      const RandGenOptions<UniformArcSelector<Arc>> ropts(selector,
-                                                          opts.max_length);
-      args->retval =
-          RandEquivalent(fst1, fst2, npath, ropts, bit_gen_ref, delta);
-      return;
+    const std::optional<uint64_t> seed = std::get<5>(args->args);
+    std::variant<std::monostate, absl::BitGen, std::mt19937_64> bit_gen;
+    if (seed.has_value()) {
+      bit_gen.emplace<std::mt19937_64>(*seed);
+    } else {
+      bit_gen.emplace<absl::BitGen>();
     }
-    case RandArcSelection::FAST_LOG_PROB: {
-      const FastLogProbArcSelector<Arc> selector;
-      const RandGenOptions<FastLogProbArcSelector<Arc>> ropts(selector,
+    absl::BitGenRef bit_gen_ref =
+        seed.has_value() ? absl::BitGenRef(std::get<std::mt19937_64>(bit_gen))
+                         : absl::BitGenRef(std::get<absl::BitGen>(bit_gen));
+
+    switch (opts.selector) {
+      case RandArcSelection::UNIFORM: {
+        const UniformArcSelector<Arc> selector;
+        const RandGenOptions<UniformArcSelector<Arc>> ropts(selector,
+                                                            opts.max_length);
+        args->retval =
+            RandEquivalent(fst1, fst2, npath, ropts, bit_gen_ref, delta);
+        return;
+      }
+      case RandArcSelection::FAST_LOG_PROB: {
+        if constexpr (std::is_invocable_v<
+                          const WeightConvert<Weight, Log64Weight>&,
+                          const Weight&> &&
+                      std::is_invocable_v<
+                          const WeightConvert<Log64Weight, Weight>&,
+                          const Log64Weight&>) {
+          const FastLogProbArcSelector<Arc> selector;
+          const RandGenOptions<FastLogProbArcSelector<Arc>> ropts(
+              selector, opts.max_length);
+          args->retval =
+              RandEquivalent(fst1, fst2, npath, ropts, bit_gen_ref, delta);
+        } else {
+          FSTERROR() << "RandEquivalent: FastLogProbArcSelector requires "
+                        "WeightConvert between "
+                     << Weight::Type() << " and " << Log64Weight::Type();
+          args->retval = false;
+        }
+        return;
+      }
+      case RandArcSelection::LOG_PROB: {
+        if constexpr (std::is_invocable_v<
+                          const WeightConvert<Weight, Log64Weight>&,
+                          const Weight&>) {
+          const LogProbArcSelector<Arc> selector;
+          const RandGenOptions<LogProbArcSelector<Arc>> ropts(selector,
                                                               opts.max_length);
-      args->retval =
-          RandEquivalent(fst1, fst2, npath, ropts, bit_gen_ref, delta);
-      return;
-    }
-    case RandArcSelection::LOG_PROB: {
-      const LogProbArcSelector<Arc> selector;
-      const RandGenOptions<LogProbArcSelector<Arc>> ropts(selector,
-                                                          opts.max_length);
-      args->retval =
-          RandEquivalent(fst1, fst2, npath, ropts, bit_gen_ref, delta);
-      return;
+          args->retval =
+              RandEquivalent(fst1, fst2, npath, ropts, bit_gen_ref, delta);
+        } else {
+          FSTERROR() << "RandEquivalent: LogProbArcSelector requires "
+                        "WeightConvert from "
+                     << Weight::Type() << " to " << Log64Weight::Type();
+          args->retval = false;
+        }
+        return;
+      }
     }
   }
 }

@@ -24,6 +24,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "openfst/lib/arc.h"
 #include "openfst/lib/arcfilter.h"
 #include "openfst/lib/fst.h"
 #include "openfst/lib/queue.h"
@@ -165,49 +166,56 @@ void ShortestDistance(FstShortestDistanceArgs1* args) {
   const Fst<Arc>& fst = *std::get<0>(*args).GetFst<Arc>();
   const auto& opts = std::get<2>(*args);
   std::vector<Weight> typed_distance;
-  switch (opts.queue_type) {
-    case AUTO_QUEUE: {
-      internal::ShortestDistance<Arc, AutoQueue<StateId>>(fst, &typed_distance,
-                                                          opts);
-      break;
-    }
-    case FIFO_QUEUE: {
-      internal::ShortestDistance<Arc, FifoQueue<StateId>>(fst, &typed_distance,
-                                                          opts);
-      break;
-    }
-    case LIFO_QUEUE: {
-      internal::ShortestDistance<Arc, LifoQueue<StateId>>(fst, &typed_distance,
-                                                          opts);
-      break;
-    }
-    case SHORTEST_FIRST_QUEUE: {
-      if constexpr (IsIdempotent<Weight>::value) {
-        internal::ShortestDistance<Arc,
-                                   NaturalShortestFirstQueue<StateId, Weight>>(
+  if constexpr ((Weight::Properties() & kRightSemiring) != 0) {
+    switch (opts.queue_type) {
+      case AUTO_QUEUE: {
+        internal::ShortestDistance<Arc, AutoQueue<StateId>>(
             fst, &typed_distance, opts);
-      } else {
-        FSTERROR() << "ShortestDistance: Bad queue type SHORTEST_FIRST_QUEUE"
-                   << " for non-idempotent Weight " << Weight::Type();
+        break;
       }
-      break;
+      case FIFO_QUEUE: {
+        internal::ShortestDistance<Arc, FifoQueue<StateId>>(
+            fst, &typed_distance, opts);
+        break;
+      }
+      case LIFO_QUEUE: {
+        internal::ShortestDistance<Arc, LifoQueue<StateId>>(
+            fst, &typed_distance, opts);
+        break;
+      }
+      case SHORTEST_FIRST_QUEUE: {
+        if constexpr (IsIdempotent<Weight>::value) {
+          internal::ShortestDistance<
+              Arc, NaturalShortestFirstQueue<StateId, Weight>>(
+              fst, &typed_distance, opts);
+        } else {
+          FSTERROR() << "ShortestDistance: Bad queue type SHORTEST_FIRST_QUEUE"
+                     << " for non-idempotent Weight " << Weight::Type();
+        }
+        break;
+      }
+      case STATE_ORDER_QUEUE: {
+        internal::ShortestDistance<Arc, StateOrderQueue<StateId>>(
+            fst, &typed_distance, opts);
+        break;
+      }
+      case TOP_ORDER_QUEUE: {
+        internal::ShortestDistance<Arc, TopOrderQueue<StateId>>(
+            fst, &typed_distance, opts);
+        break;
+      }
+      default: {
+        FSTERROR() << "ShortestDistance: Unknown queue type: "
+                   << opts.queue_type;
+        typed_distance.clear();
+        typed_distance.resize(1, Arc::Weight::NoWeight());
+        break;
+      }
     }
-    case STATE_ORDER_QUEUE: {
-      internal::ShortestDistance<Arc, StateOrderQueue<StateId>>(
-          fst, &typed_distance, opts);
-      break;
-    }
-    case TOP_ORDER_QUEUE: {
-      internal::ShortestDistance<Arc, TopOrderQueue<StateId>>(
-          fst, &typed_distance, opts);
-      break;
-    }
-    default: {
-      FSTERROR() << "ShortestDistance: Unknown queue type: " << opts.queue_type;
-      typed_distance.clear();
-      typed_distance.resize(1, Arc::Weight::NoWeight());
-      break;
-    }
+  } else {
+    FSTERROR() << "ShortestDistance: Weight needs to be right distributive: "
+               << Weight::Type();
+    typed_distance.assign(1, Weight::NoWeight());
   }
   internal::CopyWeights(typed_distance, std::get<1>(*args));
 }
@@ -220,8 +228,15 @@ void ShortestDistance(FstShortestDistanceArgs2* args) {
   using Weight = typename Arc::Weight;
   const Fst<Arc>& fst = *std::get<0>(*args).GetFst<Arc>();
   std::vector<Weight> typed_distance;
-  ShortestDistance(fst, &typed_distance, std::get<2>(*args),
-                   std::get<3>(*args));
+  if constexpr ((Weight::Properties() & kRightSemiring) != 0 ||
+                (ReverseArc<Arc>::Weight::Properties() & kRightSemiring) != 0) {
+    ShortestDistance(fst, &typed_distance, std::get<2>(*args),
+                     std::get<3>(*args));
+  } else {
+    FSTERROR() << "ShortestDistance: Weight needs to be left or right "
+               << "distributive: " << Weight::Type();
+    typed_distance.assign(1, Weight::NoWeight());
+  }
   internal::CopyWeights(typed_distance, std::get<1>(*args));
 }
 
@@ -232,8 +247,16 @@ using FstShortestDistanceArgs3 =
 
 template <class Arc>
 void ShortestDistance(FstShortestDistanceArgs3* args) {
+  using Weight = typename Arc::Weight;
   const Fst<Arc>& fst = *std::get<0>(args->args).GetFst<Arc>();
-  args->retval = WeightClass(ShortestDistance(fst, std::get<1>(args->args)));
+  if constexpr ((Weight::Properties() & kRightSemiring) != 0 ||
+                (ReverseArc<Arc>::Weight::Properties() & kRightSemiring) != 0) {
+    args->retval = WeightClass(ShortestDistance(fst, std::get<1>(args->args)));
+  } else {
+    FSTERROR() << "ShortestDistance: Weight needs to be left or right "
+               << "distributive: " << Weight::Type();
+    args->retval = WeightClass(Weight::NoWeight());
+  }
 }
 
 void ShortestDistance(const FstClass& fst, std::vector<WeightClass>* distance,

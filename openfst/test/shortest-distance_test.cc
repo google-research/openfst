@@ -30,12 +30,16 @@
 #include "openfst/compat/file_path.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "absl/flags/flag.h"
+#include "absl/flags/reflection.h"
 #include "absl/log/log.h"
 #include "openfst/lib/arc.h"
 #include "openfst/lib/arcfilter.h"
 #include "openfst/lib/float-weight.h"
 #include "openfst/lib/fst.h"
 #include "openfst/lib/queue.h"
+#include "openfst/lib/string-weight.h"
+#include "openfst/lib/util.h"
 #include "openfst/lib/vector-fst.h"
 #include "openfst/lib/weight.h"
 #include "openfst/script/fst-class.h"
@@ -312,6 +316,47 @@ TEST(ShortestDistanceStateTest, ExplicitSourceOnStartlessFst) {
   sd_state.ShortestDistance(kNoStateId);
   EXPECT_FALSE(sd_state.Error());
   EXPECT_TRUE(distance.empty());
+}
+
+TEST(ShortestDistanceOneSidedSemiringTest, LeftAndRightStringSemirings) {
+  const absl::FlagSaver fs;
+  absl::SetFlag(&FLAGS_fst_error_fatal, false);
+
+  using LArc = StringArc<STRING_LEFT>;
+  using LWeight = LArc::Weight;
+  VectorFst<LArc> lfst;
+  lfst.AddStates(2);
+  lfst.SetStart(0);
+  lfst.AddArc(0, LArc(1, 1, LWeight(7), 1));
+  lfst.SetFinal(1, LWeight(8));
+
+  std::vector<LWeight> ldist;
+  ShortestDistance(lfst, &ldist, /*reverse=*/true);
+  EXPECT_THAT(ldist, ElementsAre(Times(LWeight(7), LWeight(8)), LWeight(8)));
+  EXPECT_EQ(ShortestDistance(lfst), Times(LWeight(7), LWeight(8)));
+
+  // Forward ShortestDistance on a left-only semiring returns NoWeight().
+  ShortestDistance(lfst, &ldist, /*reverse=*/false);
+  ASSERT_EQ(ldist.size(), 1);
+  EXPECT_FALSE(ldist[0].Member());
+
+  using RArc = StringArc<STRING_RIGHT>;
+  using RWeight = RArc::Weight;
+  VectorFst<RArc> rfst;
+  rfst.AddStates(2);
+  rfst.SetStart(0);
+  rfst.AddArc(0, RArc(1, 1, RWeight(7), 1));
+  rfst.SetFinal(1, RWeight(8));
+
+  std::vector<RWeight> rdist;
+  ShortestDistance(rfst, &rdist, /*reverse=*/false);
+  EXPECT_THAT(rdist, ElementsAre(RWeight::One(), RWeight(7)));
+  EXPECT_EQ(ShortestDistance(rfst), Times(RWeight(7), RWeight(8)));
+
+  // Reverse ShortestDistance on a right-only semiring returns NoWeight().
+  ShortestDistance(rfst, &rdist, /*reverse=*/true);
+  ASSERT_EQ(rdist.size(), 1);
+  EXPECT_FALSE(rdist[0].Member());
 }
 
 }  // namespace

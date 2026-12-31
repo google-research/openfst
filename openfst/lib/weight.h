@@ -226,14 +226,11 @@ class Adder {
   Weight sum_;
 };
 
-// General weight converter: raises error.
+// General weight converter: deleted so unsupported conversions fail at compile
+// time. Specialize WeightConvert<W1, W2> to support converting from W1 to W2.
 template <class W1, class W2>
 struct WeightConvert {
-  W2 operator()(W1 w1) const {
-    FSTERROR() << "WeightConvert: Can't convert weight from " << W1::Type()
-               << " to " << W2::Type();
-    return W2::NoWeight();
-  }
+  W2 operator()(W1) const = delete;
 };
 
 // Specialized weight converter to self.
@@ -242,7 +239,8 @@ struct WeightConvert<W, W> {
   constexpr W operator()(W weight) const { return weight; }
 };
 
-// General random weight generator: raises error.
+// General random weight generator: deleted so missing specializations fail at
+// compile time.
 //
 // The standard interface is roughly:
 //
@@ -260,10 +258,8 @@ struct WeightConvert<W, W> {
 // string-based weights), etc. with sensible defaults
 template <class W>
 struct WeightGenerate {
-  W operator()() const {
-    FSTERROR() << "WeightGenerate: No random generator for " << W::Type();
-    return W::NoWeight();
-  }
+  WeightGenerate() = delete;
+  W operator()() const = delete;
 };
 
 namespace internal {
