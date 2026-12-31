@@ -89,6 +89,9 @@ class RmEpsilonState {
   using StateId = typename Arc::StateId;
   using Weight = typename Arc::Weight;
 
+  static_assert((Weight::Properties() & kRightSemiring) != 0,
+                "RmEpsilon: Weight needs to be right distributive.");
+
   RmEpsilonState(const Fst<Arc>& fst, std::vector<Weight>* distance,
                  const RmEpsilonOptions<Arc, Queue>& opts)
       : fst_(fst),
@@ -390,11 +393,14 @@ void RmEpsilon(MutableFst<Arc>* fst,
       kFstProperties);
   if (opts.weight_threshold != Weight::Zero() ||
       opts.state_threshold != kNoStateId) {
-    if constexpr (IsPath<Weight>::value) {
+    if constexpr (IsPath<Weight>::value &&
+                  (Weight::Properties() & kSemiring) == kSemiring &&
+                  (ReverseArc<Arc>::Weight::Properties() & kRightSemiring) !=
+                      0) {
       Prune(fst, opts.weight_threshold, opts.state_threshold);
     } else {
-      FSTERROR() << "RmEpsilon: Weight must have path property: "
-                 << Weight::Type();
+      FSTERROR() << "RmEpsilon: Weight must have path property and be left and "
+                 << "right distributive: " << Weight::Type();
       fst->SetProperties(kError, kError);
       return;
     }

@@ -476,27 +476,8 @@ TEST(RmEpsilonUnweightedTest, ZeroWeightEpsilonNotTraversed) {
   EXPECT_TRUE(Equal(expected, input_ref));
 }
 
-TEST(RmEpsilonUnweightedTest, LeftStringWeightUnweightedReportsError) {
-  const absl::FlagSaver fs;
-  absl::SetFlag(&FLAGS_fst_error_fatal, false);
-
-  // StringArc<STRING_LEFT> is idempotent (kIdempotent) but NOT right
-  // distributive (kLeftSemiring only), so RmEpsilon must still report kError.
-  using LSArc = StringArc<STRING_LEFT>;
-  const VectorFst<LSArc> input = CompileTextFst<LSArc>(
-      "0 1 0 0\n"  // 0 --eps--> 1
-      "1 2 1 1\n"  // 1 --1:1--> 2
-      "2\n");      // state 2 final
-  ASSERT_EQ(input.Properties(kUnweighted, false), kUnweighted);
-
-  RmEpsilonFst<LSArc> dfst(input);
-  dfst.NumArcs(dfst.Start());
-  EXPECT_EQ(dfst.Properties(kError, false), kError);
-
-  VectorFst<LSArc> vfst(input);
-  RmEpsilon(&vfst);
-  EXPECT_EQ(vfst.Properties(kError, false), kError);
-}
+// RmEpsilon and RmEpsilonFst with a non-right-distributive weight such as
+// StringArc<STRING_LEFT> are rejected at compile time by static_assert.
 
 TEST(RmEpsilonUnweightedTest, UnweightedPropagatesDynamicError) {
   const absl::FlagSaver fs;

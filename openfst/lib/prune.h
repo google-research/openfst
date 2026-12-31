@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include "openfst/lib/arc.h"
 #include "openfst/lib/arcfilter.h"
 #include "openfst/lib/fst.h"
 #include "openfst/lib/heap.h"
@@ -116,7 +117,8 @@ struct PruneOptions {
 // weight of the shortest path Times() the provided weight threshold. When the
 // state threshold is not kNoStateId, the output FST is further restricted to
 // have no more than the number of states in opts.state_threshold. Weights must
-// have the path property. The weight of any cycle needs to be bounded; i.e.,
+// have the path property and be left and right distributive (commutativity is
+// not required). The weight of any cycle needs to be bounded; i.e.,
 //
 //   Plus(weight, Weight::One()) == Weight::One()
 template <class Arc, class ArcFilter>
@@ -125,6 +127,10 @@ void Prune(MutableFst<Arc>* fst, const PruneOptions<Arc, ArcFilter>& opts =
   using StateId = typename Arc::StateId;
   using Weight = typename Arc::Weight;
   static_assert(IsPath<Weight>::value, "Weight must have path property.");
+  static_assert(
+      (Weight::Properties() & kSemiring) == kSemiring &&
+          (ReverseArc<Arc>::Weight::Properties() & kRightSemiring) != 0,
+      "Prune: Weight must be left and right distributive.");
   using StateHeap = Heap<StateId, internal::PruneCompare<StateId, Weight>>;
   auto ns = fst->NumStates();
   if (ns < 1) return;
@@ -214,7 +220,8 @@ void Prune(MutableFst<Arc>* fst, const PruneOptions<Arc, ArcFilter>& opts =
 // than the weight of the shortest path Times() the provided weight
 // threshold. When the state threshold is not kNoStateId, the output
 // FST is further restricted to have no more than the number of states
-// in opts.state_threshold. Weights must have the path property. The
+// in opts.state_threshold. Weights must have the path property and be
+// left and right distributive (commutativity is not required). The
 // weight of any cycle needs to be bounded; i.e.,
 //
 //   Plus(weight, Weight::One()) == Weight::One()
@@ -234,8 +241,9 @@ void Prune(MutableFst<Arc>* fst, typename Arc::Weight weight_threshold,
 // shortest path Times() the provided weight threshold. When the state
 // threshold is not kNoStateId, the output FST is further restricted
 // to have no more than the number of states in
-// opts.state_threshold. Weights have the path property. The weight
-// of any cycle needs to be bounded; i.e.,
+// opts.state_threshold. Weights must have the path property and be
+// left and right distributive (commutativity is not required). The
+// weight of any cycle needs to be bounded; i.e.,
 //
 //   Plus(weight, Weight::One()) == Weight::One()
 template <class Arc, class ArcFilter>
@@ -246,6 +254,10 @@ void Prune(
   using StateId = typename Arc::StateId;
   using Weight = typename Arc::Weight;
   static_assert(IsPath<Weight>::value, "Weight must have path property.");
+  static_assert(
+      (Weight::Properties() & kSemiring) == kSemiring &&
+          (ReverseArc<Arc>::Weight::Properties() & kRightSemiring) != 0,
+      "Prune: Weight must be left and right distributive.");
   using StateHeap = Heap<StateId, internal::PruneCompare<StateId, Weight>>;
 
   ofst->DeleteStates();
@@ -345,7 +357,8 @@ void Prune(
 // weight of the shortest path Times() the provided weight
 // threshold. When the state threshold is not kNoStateId, the output
 // FST is further restricted to have no more than the number of states
-// in opts.state_threshold. Weights must have the path property. The
+// in opts.state_threshold. Weights must have the path property and be
+// left and right distributive (commutativity is not required). The
 // weight of any cycle needs to be bounded; i.e.,
 //
 // Plus(weight, Weight::One()) = Weight::One();

@@ -87,6 +87,9 @@ class ShortestDistanceState {
   using StateId = typename Arc::StateId;
   using Weight = typename Arc::Weight;
 
+  static_assert((Weight::Properties() & kRightSemiring) != 0,
+                "ShortestDistance: Weight needs to be right distributive.");
+
   ShortestDistanceState(
       const Fst<Arc>& fst, std::vector<Weight>* distance,
       const ShortestDistanceOptions<Arc, Queue, ArcFilter>& opts, bool retain,
@@ -167,12 +170,6 @@ void ShortestDistanceState<Arc, Queue, ArcFilter,
       if (fst_.Properties(kError, false)) error_ = true;
       return;
     }
-  }
-  if (!(Weight::Properties() & kRightSemiring)) {
-    FSTERROR() << "ShortestDistance: Weight needs to be right distributive: "
-               << Weight::Type();
-    error_ = true;
-    return;
   }
   if (first_path_ && !(Weight::Properties() & kPath)) {
     FSTERROR() << "ShortestDistance: The first_path option is disallowed when "
@@ -316,33 +313,50 @@ void ShortestDistance(const Fst<Arc>& fst,
                       std::vector<typename Arc::Weight>* distance,
                       bool reverse = false, float delta = kShortestDelta) {
   using StateId = typename Arc::StateId;
+  using Weight = typename Arc::Weight;
+  using RevArc = ReverseArc<Arc>;
+  using RevWeight = typename RevArc::Weight;
+  static_assert(
+      (Weight::Properties() & kRightSemiring) != 0 ||
+          (RevWeight::Properties() & kRightSemiring) != 0,
+      "ShortestDistance: Weight needs to be left or right distributive.");
   if (!reverse) {
-    AnyArcFilter<Arc> arc_filter;
-    AutoQueue<StateId> state_queue(fst, distance, arc_filter);
-    const ShortestDistanceOptions<Arc, AutoQueue<StateId>, AnyArcFilter<Arc>>
-        opts(&state_queue, arc_filter, kNoStateId, delta);
-    ShortestDistance(fst, distance, opts);
-  } else {
-    using ReverseArc = ReverseArc<Arc>;
-    using ReverseWeight = typename ReverseArc::Weight;
-    AnyArcFilter<ReverseArc> rarc_filter;
-    VectorFst<ReverseArc> rfst;
-    Reverse(fst, &rfst);
-    std::vector<ReverseWeight> rdistance;
-    AutoQueue<StateId> state_queue(rfst, &rdistance, rarc_filter);
-    const ShortestDistanceOptions<ReverseArc, AutoQueue<StateId>,
-                                  AnyArcFilter<ReverseArc>>
-        ropts(&state_queue, rarc_filter, kNoStateId, delta);
-    ShortestDistance(rfst, &rdistance, ropts);
-    distance->clear();
-    if (rdistance.size() == 1 && !rdistance[0].Member()) {
-      distance->assign(1, Arc::Weight::NoWeight());
-      return;
+    if constexpr ((Weight::Properties() & kRightSemiring) != 0) {
+      AnyArcFilter<Arc> arc_filter;
+      AutoQueue<StateId> state_queue(fst, distance, arc_filter);
+      const ShortestDistanceOptions<Arc, AutoQueue<StateId>, AnyArcFilter<Arc>>
+          opts(&state_queue, arc_filter, kNoStateId, delta);
+      ShortestDistance(fst, distance, opts);
+    } else {
+      FSTERROR() << "ShortestDistance: Weight needs to be right distributive: "
+                 << Weight::Type();
+      distance->assign(1, Weight::NoWeight());
     }
-    DCHECK_GE(rdistance.size(), 1);  // reversing added one state
-    distance->reserve(rdistance.size() - 1);
-    while (distance->size() < rdistance.size() - 1) {
-      distance->push_back(rdistance[distance->size() + 1].Reverse());
+  } else {
+    if constexpr ((RevWeight::Properties() & kRightSemiring) != 0) {
+      AnyArcFilter<RevArc> rarc_filter;
+      VectorFst<RevArc> rfst;
+      Reverse(fst, &rfst);
+      std::vector<RevWeight> rdistance;
+      AutoQueue<StateId> state_queue(rfst, &rdistance, rarc_filter);
+      const ShortestDistanceOptions<RevArc, AutoQueue<StateId>,
+                                    AnyArcFilter<RevArc>>
+          ropts(&state_queue, rarc_filter, kNoStateId, delta);
+      ShortestDistance(rfst, &rdistance, ropts);
+      distance->clear();
+      if (rdistance.size() == 1 && !rdistance[0].Member()) {
+        distance->assign(1, Arc::Weight::NoWeight());
+        return;
+      }
+      DCHECK_GE(rdistance.size(), 1);  // reversing added one state
+      distance->reserve(rdistance.size() - 1);
+      while (distance->size() < rdistance.size() - 1) {
+        distance->push_back(rdistance[distance->size() + 1].Reverse());
+      }
+    } else {
+      FSTERROR() << "ShortestDistance: Weight needs to be left distributive: "
+                 << Weight::Type();
+      distance->assign(1, Weight::NoWeight());
     }
   }
 }
@@ -355,8 +369,12 @@ typename Arc::Weight ShortestDistance(const Fst<Arc>& fst,
                                       float delta = kShortestDelta) {
   using StateId = typename Arc::StateId;
   using Weight = typename Arc::Weight;
+  static_assert(
+      (Weight::Properties() & kRightSemiring) != 0 ||
+          (ReverseArc<Arc>::Weight::Properties() & kRightSemiring) != 0,
+      "ShortestDistance: Weight needs to be left or right distributive.");
   std::vector<Weight> distance;
-  if (Weight::Properties() & kRightSemiring) {
+  if constexpr ((Weight::Properties() & kRightSemiring) != 0) {
     ShortestDistance(fst, &distance, false, delta);
     if (distance.size() == 1 && !distance[0].Member()) {
       return Arc::Weight::NoWeight();
