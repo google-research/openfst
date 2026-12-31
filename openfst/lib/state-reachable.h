@@ -153,11 +153,8 @@ class StateReachable {
     }
   }
 
-  explicit StateReachable(const StateReachable<Arc>& reachable) {
-    FSTERROR() << "Copy constructor for state reachable class "
-               << "not implemented.";
-    error_ = true;
-  }
+  StateReachable(const StateReachable&) = delete;
+  StateReachable& operator=(const StateReachable&) = delete;
 
   // Sets current state.
   void SetState(StateId s) { s_ = s; }
@@ -230,8 +227,6 @@ class StateReachable {
   std::vector<ISet> isets_;         // Interval sets per state.
   std::vector<Index> state2index_;  // Finds index for a final state.
   bool error_;
-
-  StateReachable& operator=(const StateReachable&) = delete;
 };
 
 }  // namespace fst

@@ -1630,13 +1630,13 @@ TYPED_TEST_P(OptimizeTest, PushRightSemiring) {
       "PUSH_RIGHT_SEMIRING"));
   using Arc = TypeParam;
   using Weight = typename Arc::Weight;
-  for (int i = 0; i < absl::GetFlag(FLAGS_repeat); ++i) {
-    VectorFst<Arc> T;
-    CHECK_OK(this->MakeRandFst(bit_gen, &T));
-    uint64_t tprops = T.Properties(kFstProperties, true);
-    uint64_t wprops = Weight::Properties();
-    if ((wprops & kIdempotent) || (tprops & kAcyclic)) {
-      if (wprops & kRightSemiring) {
+  if constexpr ((Weight::Properties() & kRightSemiring) != 0) {
+    for (int i = 0; i < absl::GetFlag(FLAGS_repeat); ++i) {
+      VectorFst<Arc> T;
+      CHECK_OK(this->MakeRandFst(bit_gen, &T));
+      uint64_t tprops = T.Properties(kFstProperties, true);
+      uint64_t wprops = Weight::Properties();
+      if ((wprops & kIdempotent) || (tprops & kAcyclic)) {
         VLOG(1) << "Check pushed FST is equivalent to input FST.";
         // Pushing towards the final state.
         VectorFst<Arc> P1;
@@ -1660,13 +1660,13 @@ TYPED_TEST_P(OptimizeTest, PushLeftSemiring) {
       "PUSH_LEFT_SEMIRING"));
   using Arc = TypeParam;
   using Weight = typename Arc::Weight;
-  for (int i = 0; i < absl::GetFlag(FLAGS_repeat); ++i) {
-    VectorFst<Arc> T;
-    CHECK_OK(this->MakeRandFst(bit_gen, &T));
-    uint64_t tprops = T.Properties(kFstProperties, true);
-    uint64_t wprops = Weight::Properties();
-    if ((wprops & kIdempotent) || (tprops & kAcyclic)) {
-      if (wprops & kLeftSemiring) {
+  if constexpr ((Weight::Properties() & kLeftSemiring) != 0) {
+    for (int i = 0; i < absl::GetFlag(FLAGS_repeat); ++i) {
+      VectorFst<Arc> T;
+      CHECK_OK(this->MakeRandFst(bit_gen, &T));
+      uint64_t tprops = T.Properties(kFstProperties, true);
+      uint64_t wprops = Weight::Properties();
+      if ((wprops & kIdempotent) || (tprops & kAcyclic)) {
         VLOG(1) << "Check pushed FST is equivalent to input FST.";
         // Pushing towards the initial state.
         VectorFst<Arc> P1;

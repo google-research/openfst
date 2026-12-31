@@ -229,20 +229,27 @@ bool Equivalent(const Fst<Arc>& fst1, const Fst<Arc>& fst2,
   }
   if ((fst1.Properties(kUnweighted, true) != kUnweighted) ||
       (fst2.Properties(kUnweighted, true) != kUnweighted)) {
-    VectorFst<Arc> efst1(fst1);
-    VectorFst<Arc> efst2(fst2);
-    Push(&efst1, REWEIGHT_TO_INITIAL, delta);
-    Push(&efst2, REWEIGHT_TO_INITIAL, delta);
-    if (efst1.Properties(kError, false) || efst2.Properties(kError, false)) {
+    if constexpr ((Arc::Weight::Properties() & kLeftSemiring) != 0) {
+      VectorFst<Arc> efst1(fst1);
+      VectorFst<Arc> efst2(fst2);
+      Push(&efst1, REWEIGHT_TO_INITIAL, delta);
+      Push(&efst2, REWEIGHT_TO_INITIAL, delta);
+      if (efst1.Properties(kError, false) || efst2.Properties(kError, false)) {
+        if (error) *error = true;
+        return false;
+      }
+      ArcMap(&efst1, QuantizeMapper<Arc>(delta));
+      ArcMap(&efst2, QuantizeMapper<Arc>(delta));
+      EncodeMapper<Arc> mapper(kEncodeWeights | kEncodeLabels, ENCODE);
+      ArcMap(&efst1, &mapper);
+      ArcMap(&efst2, &mapper);
+      return internal::UnweightedEquivalent(efst1, efst2, error);
+    } else {
+      FSTERROR() << "Equivalent: Weighted equivalence requires Weight to be "
+                 << "left distributive: " << Arc::Weight::Type();
       if (error) *error = true;
       return false;
     }
-    ArcMap(&efst1, QuantizeMapper<Arc>(delta));
-    ArcMap(&efst2, QuantizeMapper<Arc>(delta));
-    EncodeMapper<Arc> mapper(kEncodeWeights | kEncodeLabels, ENCODE);
-    ArcMap(&efst1, &mapper);
-    ArcMap(&efst2, &mapper);
-    return internal::UnweightedEquivalent(efst1, efst2, error);
   }
   return internal::UnweightedEquivalent(fst1, fst2, error);
 }
