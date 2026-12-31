@@ -29,6 +29,7 @@
 #include <memory>
 #include <numeric>
 #include <random>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -430,6 +431,13 @@ class RandGenFstImpl final : public CacheImpl<ToArc> {
         kCopyProperties);
     SetInputSymbols(fst.InputSymbols());
     SetOutputSymbols(fst.OutputSymbols());
+    if constexpr (!kCanConvertFromLog64) {
+      if (weighted_) {
+        FSTERROR() << "WeightConvert: Can't convert weight from "
+                   << Log64Weight::Type() << " to " << ToWeight::Type();
+        SetProperties(kError, kError);
+      }
+    }
   }
 
   RandGenFstImpl(const RandGenFstImpl& impl)
@@ -497,6 +505,13 @@ class RandGenFstImpl final : public CacheImpl<ToArc> {
   // Computes the outgoing transitions from a state, creating new destination
   // states as needed.
   void Expand(StateId s) {
+    if constexpr (!kCanConvertFromLog64) {
+      if (weighted_) {
+        SetFinal(s, ToWeight::Zero());
+        SetArcs(s);
+        return;
+      }
+    }
     if (s == superfinal_) {
       SetFinal(s);
       SetArcs(s);
@@ -529,24 +544,38 @@ class RandGenFstImpl final : public CacheImpl<ToArc> {
       if (pos < narcs) {  // Regular transition.
         aiter.Seek(sample_pair.first);
         const auto& aarc = aiter.Value();
-        auto weight =
-            weighted_ ? to_weight_(Log64Weight(-log(prob))) : ToWeight::One();
+        auto weight = ToWeight::One();
+        if constexpr (kCanConvertFromLog64) {
+          if (weighted_) weight = to_weight_(Log64Weight(-log(prob)));
+        }
         EmplaceArc(s, aarc.ilabel, aarc.olabel, std::move(weight),
                    state_table_.size());
         auto nrstate = std::make_unique<RandState<FromArc>>(
             aarc.nextstate, count, rstate.length + 1, pos, &rstate);
         state_table_.push_back(std::move(nrstate));
       } else if (weighted_) {  // Super-final transition.
-        const auto weight = remove_total_weight_
-                                ? to_weight_(Log64Weight(-log(prob)))
-                                : to_weight_(Log64Weight(-log(prob * npath_)));
-        SetFinal(s, weight);
+        if constexpr (kCanConvertFromLog64) {
+          const auto weight =
+              remove_total_weight_
+                  ? to_weight_(Log64Weight(-log(prob)))
+                  : to_weight_(Log64Weight(-log(prob * npath_)));
+          SetFinal(s, weight);
+        }
       }
     }
     SetArcs(s);
   }
 
  private:
+  // True if Log64Weight can be converted to ToWeight. Weighted output converts
+  // empirical path probabilities (-log(prob)) from Log64Weight to ToWeight,
+  // whereas unweighted output emits ToWeight::One() and works for any ToWeight
+  // (e.g., MinMaxWeight, StringWeight). Because weighted_ is a runtime flag,
+  // this guards to_weight_ calls with if constexpr so unweighted RandGen still
+  // compiles when WeightConvert<Log64Weight, ToWeight> is deleted.
+  static constexpr bool kCanConvertFromLog64 =
+      std::is_invocable_v<const WeightConvert<Log64Weight, ToWeight>&,
+                          const Log64Weight&>;
   const std::unique_ptr<Fst<FromArc>> fst_;
   std::unique_ptr<Sampler> sampler_;
   const int32_t npath_;

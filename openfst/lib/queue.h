@@ -283,16 +283,14 @@ class StateWeightCompare {
   const Less& less_;
 };
 
-// Comparison that can never be instantiated. Useful only to pass a pointer to
-// this to a function that needs a comparison when it is known that the pointer
-// will always be null.
+// Comparison that can never be constructed or invoked. Useful only to pass a
+// pointer to this to a function that needs a comparison when it is known that
+// the pointer will always be null.
 template <class W>
 struct ErrorLess {
   using Weight = W;
-  ErrorLess() {
-    FSTERROR() << "ErrorLess: instantiated for Weight " << Weight::Type();
-  }
-  bool operator()(const Weight&, const Weight&) const { return false; }
+  ErrorLess() = delete;
+  bool operator()(const Weight&, const Weight&) const = delete;
 };
 
 }  // namespace internal

@@ -23,9 +23,12 @@
 
 #include "openfst/lib/fst.h"
 #include "openfst/lib/mutable-fst.h"
+#include "openfst/lib/properties.h"
 #include "openfst/lib/push.h"
 #include "openfst/lib/reweight.h"
 #include "openfst/lib/shortest-distance.h"
+#include "openfst/lib/util.h"
+#include "openfst/lib/weight.h"
 #include "openfst/script/fst-class.h"
 
 namespace fst {
@@ -35,8 +38,16 @@ using FstPushArgs1 = std::tuple<MutableFstClass*, ReweightType, float, bool>;
 
 template <class Arc>
 void Push(FstPushArgs1* args) {
+  using Weight = typename Arc::Weight;
   MutableFst<Arc>* fst = std::get<0>(*args)->GetMutableFst<Arc>();
-  Push(fst, std::get<1>(*args), std::get<2>(*args), std::get<3>(*args));
+  if constexpr ((Weight::Properties() & (kLeftSemiring | kRightSemiring)) !=
+                0) {
+    Push(fst, std::get<1>(*args), std::get<2>(*args), std::get<3>(*args));
+  } else {
+    FSTERROR() << "Push: Weight must be left or right distributive: "
+               << Weight::Type();
+    fst->SetProperties(kError, kError);
+  }
 }
 
 using FstPushArgs2 =
@@ -44,17 +55,30 @@ using FstPushArgs2 =
 
 template <class Arc>
 void Push(FstPushArgs2* args) {
+  using Weight = typename Arc::Weight;
   const Fst<Arc>& ifst = *std::get<0>(*args).GetFst<Arc>();
   MutableFst<Arc>* ofst = std::get<1>(*args)->GetMutableFst<Arc>();
   switch (std::get<3>(*args)) {
     case REWEIGHT_TO_FINAL: {
-      Push<Arc, REWEIGHT_TO_FINAL>(ifst, ofst, std::get<2>(*args),
-                                   std::get<4>(*args));
+      if constexpr ((Weight::Properties() & kRightSemiring) != 0) {
+        Push<Arc, REWEIGHT_TO_FINAL>(ifst, ofst, std::get<2>(*args),
+                                     std::get<4>(*args));
+      } else {
+        FSTERROR() << "Push: Pushing to the final states requires Weight to "
+                   << "be right distributive: " << Weight::Type();
+        ofst->SetProperties(kError, kError);
+      }
       return;
     }
     case REWEIGHT_TO_INITIAL: {
-      Push<Arc, REWEIGHT_TO_INITIAL>(ifst, ofst, std::get<2>(*args),
-                                     std::get<4>(*args));
+      if constexpr ((Weight::Properties() & kLeftSemiring) != 0) {
+        Push<Arc, REWEIGHT_TO_INITIAL>(ifst, ofst, std::get<2>(*args),
+                                       std::get<4>(*args));
+      } else {
+        FSTERROR() << "Push: Pushing to the initial state requires Weight to "
+                   << "be left distributive: " << Weight::Type();
+        ofst->SetProperties(kError, kError);
+      }
       return;
     }
   }
