@@ -64,7 +64,7 @@ namespace internal {
 // Implementation class for on-the-fly generated LinearTaggerFst with
 // special optimization in matching.
 template <class A>
-class LinearTaggerFstImpl : public CacheImpl<A> {
+class LinearTaggerFstImpl final : public CacheImpl<A> {
  public:
   using FstImpl<A>::SetType;
   using FstImpl<A>::SetProperties;
@@ -605,7 +605,7 @@ namespace internal {
 // Implementation class for on-the-fly generated LinearClassifierFst with
 // special optimization in matching.
 template <class A>
-class LinearClassifierFstImpl : public CacheImpl<A> {
+class LinearClassifierFstImpl final : public CacheImpl<A> {
  public:
   using FstImpl<A>::SetType;
   using FstImpl<A>::SetProperties;

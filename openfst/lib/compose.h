@@ -234,7 +234,7 @@ class ComposeFstImplBase
 // matcher.h), composition filter (see compose-filter.h) and the composition
 // state table (see state-table.h).
 template <class CacheStore, class Filter, class StateTable>
-class ComposeFstImpl
+class ComposeFstImpl final
     : public ComposeFstImplBase<typename CacheStore::Arc, CacheStore> {
  public:
   using Matcher1 = typename Filter::Matcher1;

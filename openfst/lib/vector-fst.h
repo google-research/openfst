@@ -358,7 +358,6 @@ class VectorFstImpl : public VectorFstBaseImpl<S> {
   using FstImpl<Arc>::SetOutputSymbols;
   using FstImpl<Arc>::SetType;
   using FstImpl<Arc>::SetProperties;
-  using FstImpl<Arc>::Properties;
 
   using VectorFstBaseImpl<S>::Start;
   using VectorFstBaseImpl<S>::NumStates;
@@ -377,6 +376,17 @@ class VectorFstImpl : public VectorFstBaseImpl<S> {
   explicit VectorFstImpl(const Fst<Arc>& fst);
 
   static VectorFstImpl* Read(std::istream& strm, const FstReadOptions& opts);
+
+  // `VectorFstImpl` still has subclasses and cannot be marked `final` yet;
+  // mark `Properties` final so hot mutators and callers through
+  // `VectorFstImpl` (including `ImplToFst`) avoid virtual dispatch. These
+  // overrides can be removed (restoring `using FstImpl<Arc>::Properties;`)
+  // once the class is `final`.
+  uint64_t Properties() const final { return FstImpl<Arc>::Properties(); }
+
+  uint64_t Properties(uint64_t mask) const final {
+    return FstImpl<Arc>::Properties(mask);
+  }
 
   void SetStart(StateId state) {
     BaseImpl::SetStart(state);

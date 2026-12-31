@@ -63,7 +63,7 @@ namespace internal {
 
 // Implementation class for delayed unions, concatenations and closures.
 template <class A>
-class RationalFstImpl : public FstImpl<A> {
+class RationalFstImpl final : public FstImpl<A> {
  public:
   using Arc = A;
   using Label = typename Arc::Label;

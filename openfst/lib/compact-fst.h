@@ -975,7 +975,6 @@ class CompactFstImpl
 
   using FstImpl<Arc>::SetType;
   using FstImpl<Arc>::SetProperties;
-  using FstImpl<Arc>::Properties;
   using FstImpl<Arc>::SetInputSymbols;
   using FstImpl<Arc>::SetOutputSymbols;
   using FstImpl<Arc>::WriteHeader;
@@ -1058,6 +1057,16 @@ class CompactFstImpl
     SetProperties(impl.Properties());
     SetInputSymbols(impl.InputSymbols());
     SetOutputSymbols(impl.OutputSymbols());
+  }
+
+  // `CompactFstImpl` still has subclasses and cannot be marked `final` yet;
+  // mark `Properties` final so callers through `CompactFstImpl` (including
+  // `ImplToFst`) avoid virtual dispatch. These overrides can be removed
+  // (restoring `using FstImpl<Arc>::Properties;`) once the class is `final`.
+  uint64_t Properties() const final { return FstImpl<Arc>::Properties(); }
+
+  uint64_t Properties(uint64_t mask) const final {
+    return FstImpl<Arc>::Properties(mask);
   }
 
   StateId Start() {
