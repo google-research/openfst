@@ -25,4 +25,16 @@
 #define FST_LTO_VISIBILITY_PUBLIC
 #endif
 
+// Hints that a boolean branch condition is unpredictable (~50/50) so compilers
+// that support `__builtin_unpredictable` prefer branchless selection (e.g.,
+// conditional moves) over speculative branches.
+#if defined(__has_builtin)
+#if __has_builtin(__builtin_unpredictable)
+#define FST_UNPREDICTABLE(x) __builtin_unpredictable(x)
+#endif
+#endif
+#ifndef FST_UNPREDICTABLE
+#define FST_UNPREDICTABLE(x) (x)
+#endif
+
 #endif  // OPENFST_LIB_PORT_H_

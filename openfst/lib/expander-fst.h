@@ -89,6 +89,7 @@
 #include <memory>
 #include <utility>
 
+#include "absl/types/span.h"
 #include "openfst/lib/expander-cache.h"
 #include "openfst/lib/fst.h"
 #include "openfst/lib/impl-to-fst.h"
@@ -261,6 +262,12 @@ class ArcIterator<ExpanderFst<Expander, Cache>> {
   void SetFlags(uint8_t, uint8_t) {}
 
  private:
+  friend absl::Span<const Arc> OpenFstInternalArcSpan(
+      arc_iterator_internal::SpanTag, const ArcIterator* aiter) {
+    return absl::MakeConstSpan(aiter->arcs_,
+                               static_cast<size_t>(aiter->narcs_));
+  }
+
   const Arc* arcs_ = nullptr;
   int32_t narcs_ = 0;
   int32_t i_ = 0;

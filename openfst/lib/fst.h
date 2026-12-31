@@ -37,6 +37,7 @@
 #include <ostream>
 #include <sstream>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 #include "absl/base/nullability.h"
@@ -46,6 +47,7 @@
 #include "absl/log/log.h"
 #include "absl/memory/memory.h"
 #include "absl/strings/string_view.h"
+#include "absl/types/span.h"
 #include "openfst/lib/arc.h"
 #include "openfst/lib/file-util.h"
 #include "openfst/lib/memory.h"
@@ -538,6 +540,69 @@ struct ArcIteratorData {
                               // `narcs`-length `arcs` array if non-null.
 };
 
+namespace arc_iterator_internal {
+
+// Tags for hidden-friend ADL hooks on `ArcIterator` specializations that can
+// expose their contiguous arc span or arc count in O(1) directly from the
+// iterator. Binding hooks to the `ArcIterator` class (rather than specializing
+// traits on `FST`) ensures more-specialized external `ArcIterator<FST>`
+// specializations and forwarding subclasses automatically get the right hook.
+struct SpanTag {};
+struct NumArcsTag {};
+
+// Fallbacks for `ArcIterator` specializations without a hidden-friend hook.
+// Derived-to-base pointer conversion (`const Derived*` -> `const Base*`) ranks
+// strictly better than conversion to `const void*` ([over.ics.rank]), so
+// forwarding subclasses (`MatcherFst`, `ArcSortFst`, etc.) inherit their base
+// iterator's hook.
+//
+// Returning `std::nullopt_t` (rather than `std::optional`) lets callers
+// distinguish iterators that never expose a span (e.g. `CompactFst`) from
+// iterators that conditionally expose one (generic `ArcIterator<Fst>`).
+inline std::nullopt_t OpenFstInternalArcSpan(SpanTag, const void*) {
+  return std::nullopt;
+}
+
+inline std::optional<size_t> OpenFstInternalNumArcs(NumArcsTag, const void*) {
+  return std::nullopt;
+}
+
+inline std::nullopt_t WrapOptionalSpan(std::nullopt_t) { return std::nullopt; }
+
+template <class Arc>
+inline std::optional<absl::Span<const Arc>> WrapOptionalSpan(
+    absl::Span<const Arc> arcs) {
+  return arcs;
+}
+
+template <class Arc>
+inline std::optional<absl::Span<const Arc>> WrapOptionalSpan(
+    std::optional<absl::Span<const Arc>> arcs) {
+  return arcs;
+}
+
+// Returns `std::optional<absl::Span<const Arc>>` if `aiter` supports contiguous
+// arc-span access, or `std::nullopt_t` if it does not.
+template <class Iter>
+auto TryArcSpan(const Iter& aiter) {
+  return WrapOptionalSpan(OpenFstInternalArcSpan(SpanTag{}, &aiter));
+}
+
+// Returns the arc count in O(1) if `aiter` exposes it (directly or via its arc
+// span), or `std::nullopt` if the caller must fall back to `NumArcs(fst, s)`.
+template <class Iter>
+std::optional<size_t> TryNumArcs(const Iter& aiter) {
+  const auto arcs = TryArcSpan(aiter);
+  if constexpr (!std::is_same_v<decltype(arcs), const std::nullopt_t>) {
+    return arcs.has_value() ? std::optional<size_t>(arcs->size())
+                            : std::nullopt;
+  } else {
+    return OpenFstInternalNumArcs(NumArcsTag{}, &aiter);
+  }
+}
+
+}  // namespace arc_iterator_internal
+
 // Generic arc iterator, templated on the FST definition (a wrapper around a
 // pointer to a specific one). Here is a typical use:
 //
@@ -613,6 +678,12 @@ class ArcIterator {
   }
 
  private:
+  friend std::optional<absl::Span<const Arc>> OpenFstInternalArcSpan(
+      arc_iterator_internal::SpanTag, const ArcIterator* aiter) {
+    if (aiter->data_.base) return std::nullopt;
+    return absl::MakeConstSpan(aiter->data_.arcs, aiter->data_.narcs);
+  }
+
   ArcIteratorData<Arc> data_;
   size_t i_ = 0;
 };

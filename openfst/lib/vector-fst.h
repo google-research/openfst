@@ -806,6 +806,11 @@ class ArcIterator<VectorFst<Arc, State>> {
   void SetFlags(uint8_t, uint8_t) {}
 
  private:
+  friend absl::Span<const Arc> OpenFstInternalArcSpan(
+      arc_iterator_internal::SpanTag, const ArcIterator* aiter) {
+    return absl::MakeConstSpan(aiter->arcs_, aiter->narcs_);
+  }
+
   const Arc* arcs_;
   size_t narcs_;
   size_t i_ = 0;
