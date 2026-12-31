@@ -1480,10 +1480,9 @@ class ArcIterator<CompactFst<Arc, Compactor, CacheStore>> {
   ArcIterator(const CompactFst<Arc, Compactor, CacheStore>& fst, StateId s)
       : state_(fst.GetMutableImpl()->MutableCompactor(), s),
         pos_(0),
-        num_arcs_(state_.NumArcs()),
         flags_(kArcValueFlags) {}
 
-  bool Done() const { return pos_ >= num_arcs_; }
+  bool Done() const { return pos_ >= state_.NumArcs(); }
 
   const Arc& Value() const {
     arc_ = state_.GetArc(pos_, flags_);
@@ -1508,8 +1507,6 @@ class ArcIterator<CompactFst<Arc, Compactor, CacheStore>> {
  private:
   State state_;
   size_t pos_;
-  // Cache the value of NumArcs(), since it is used in Done() and may be slow.
-  size_t num_arcs_;
   mutable Arc arc_;
   uint8_t flags_;
 };
