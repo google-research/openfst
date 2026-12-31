@@ -89,14 +89,13 @@ template <typename Label, StringType S>
 struct LabelCommonDivisor {
  public:
   using Weight = StringWeight<Label, S>;
+  static_assert((Weight::Properties() & kLeftSemiring) != 0,
+                "LabelCommonDivisor: Weight needs to be left semiring.");
 
   Weight operator()(const Weight& w1, const Weight& w2) const {
     typename Weight::Iterator iter1(w1);
     typename Weight::Iterator iter2(w2);
-    if (!(StringWeight<Label, S>::Properties() & kLeftSemiring)) {
-      FSTERROR() << "LabelCommonDivisor: Weight needs to be left semiring";
-      return Weight::NoWeight();
-    } else if (w1.Size() == 0 || w2.Size() == 0) {
+    if (w1.Size() == 0 || w2.Size() == 0) {
       return Weight::One();
     } else if (w1 == Weight::Zero()) {
       return Weight(iter2.Value());
@@ -716,6 +715,8 @@ class DeterminizeFsaImpl final : public DeterminizeFstImplBase<Arc> {
   using Label = typename Arc::Label;
   using StateId = typename Arc::StateId;
   using Weight = typename Arc::Weight;
+  static_assert((Weight::Properties() & kLeftSemiring) != 0,
+                "DeterminizeFst: Weight must be left distributive.");
 
   using FilterState = typename Filter::FilterState;
   using StateTuple = internal::DeterminizeStateTuple<Arc, FilterState>;
@@ -741,11 +742,6 @@ class DeterminizeFsaImpl final : public DeterminizeFstImplBase<Arc> {
     }
     if (!fst.Properties(kAcceptor, true)) {
       FSTERROR() << "DeterminizeFst: Argument not an acceptor";
-      SetProperties(kError, kError);
-    }
-    if (!(Weight::Properties() & kLeftSemiring)) {
-      FSTERROR() << "DeterminizeFst: Weight must be left distributive: "
-                 << Weight::Type();
       SetProperties(kError, kError);
     }
     if (out_dist_) out_dist_->clear();
@@ -1435,7 +1431,10 @@ void Determinize(
   nopts.gc_limit = 0;  // Caches only the last state for fastest copy.
   if (opts.weight_threshold != Weight::Zero() ||
       opts.state_threshold != kNoStateId) {
-    if constexpr (IsPath<Weight>::value) {
+    if constexpr (IsPath<Weight>::value &&
+                  (Weight::Properties() & kSemiring) == kSemiring &&
+                  (ReverseArc<Arc>::Weight::Properties() & kRightSemiring) !=
+                      0) {
       if (ifst.Properties(kAcceptor, false)) {
         std::vector<Weight> idistance;
         std::vector<Weight> odistance;
@@ -1456,8 +1455,9 @@ void Determinize(
               std::min(opts.delta, kDelta));
       }
     } else {
-      FSTERROR() << "Determinize: Weight needs to have the path "
-                 << "property to use pruning options: " << Weight::Type();
+      FSTERROR() << "Determinize: Weight needs to have the path property and "
+                 << "be left and right distributive to use pruning options: "
+                 << Weight::Type();
       ofst->SetProperties(kError, kError);
     }
   } else {

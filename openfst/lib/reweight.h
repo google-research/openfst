@@ -46,19 +46,15 @@ void Reweight(MutableFst<Arc>* fst,
               absl::Span<const typename Arc::Weight> potential,
               ReweightType type) {
   using Weight = typename Arc::Weight;
+  static_assert((Weight::Properties() & (kLeftSemiring | kRightSemiring)) != 0,
+                "Reweight: Weight must be left or right distributive.");
   if (fst->NumStates() == 0) return;
-  // TODO: Make this a compile-time static_assert once we have a pleasant
-  // way to "deregister" this operation for non-distributive semirings so an
-  // informative error message is produced.
   if (type == REWEIGHT_TO_FINAL && !(Weight::Properties() & kRightSemiring)) {
     FSTERROR() << "Reweight: Reweighting to the final states requires "
                << "Weight to be right distributive: " << Weight::Type();
     fst->SetProperties(kError, kError);
     return;
   }
-  // TODO: Make this a compile-time static_assert once we have a pleasant
-  // way to "deregister" this operation for non-distributive semirings so an
-  // informative error message is produced.
   if (type == REWEIGHT_TO_INITIAL && !(Weight::Properties() & kLeftSemiring)) {
     FSTERROR() << "Reweight: Reweighting to the initial state requires "
                << "Weight to be left distributive: " << Weight::Type();

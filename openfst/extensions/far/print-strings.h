@@ -35,10 +35,13 @@
 #include "absl/strings/str_cat.h"
 #include "openfst/extensions/far/far-reader.h"
 #include "openfst/extensions/far/far-type.h"
+#include "openfst/lib/arc.h"
 #include "openfst/lib/file-util.h"
 #include "openfst/lib/shortest-distance.h"
 #include "openfst/lib/string.h"
 #include "openfst/lib/symbol-table.h"
+#include "openfst/lib/util.h"
+#include "openfst/lib/weight.h"
 
 ABSL_DECLARE_FLAG(std::string, far_field_separator);
 
@@ -89,8 +92,18 @@ void PrintStrings(FarReader<Arc>& reader, FarEntryType entry_type,
       }
       std::cout << str;
       if (print_weight) {
-        std::cout << absl::GetFlag(FLAGS_far_field_separator)[0]
-                  << ShortestDistance(*fst);
+        using Weight = typename Arc::Weight;
+        if constexpr ((Weight::Properties() & kRightSemiring) != 0 ||
+                      (ReverseArc<Arc>::Weight::Properties() &
+                       kRightSemiring) != 0) {
+          std::cout << absl::GetFlag(FLAGS_far_field_separator)[0]
+                    << ShortestDistance(*fst);
+        } else {
+          FSTERROR() << "PrintStrings: Printing weights requires Weight to be "
+                     << "left or right distributive: " << Weight::Type();
+          std::cout << absl::GetFlag(FLAGS_far_field_separator)[0]
+                    << Weight::NoWeight();
+        }
       }
       std::cout << '\n';
     } else if (entry_type == FarEntryType::FILE) {

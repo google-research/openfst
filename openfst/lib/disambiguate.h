@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "absl/container/flat_hash_set.h"
+#include "openfst/lib/arc.h"
 #include "openfst/lib/arcfilter.h"
 #include "openfst/lib/arcsort.h"
 #include "openfst/lib/cc-visitors.h"
@@ -408,7 +409,10 @@ void Disambiguator<Arc>::PreDisambiguate(const ExpandedFst<Arc>& ifst,
   std::vector<StateId> state_map;
   if (opts.weight_threshold != Weight::Zero() ||
       opts.state_threshold != kNoStateId) {
-    if constexpr (IsPath<Weight>::value) {
+    if constexpr (IsPath<Weight>::value &&
+                  (Weight::Properties() & kSemiring) == kSemiring &&
+                  (ReverseArc<Arc>::Weight::Properties() & kRightSemiring) !=
+                      0) {
       if (ifst.Properties(kAcceptor, true)) {
         std::vector<Weight> idistance, odistance;
         ShortestDistance(ifst, &idistance, true);
@@ -424,8 +428,9 @@ void Disambiguator<Arc>::PreDisambiguate(const ExpandedFst<Arc>& ifst,
         Prune(dfst, ofst, popts, &state_map);
       }
     } else {
-      FSTERROR() << "Disambiguate: Weight must have path property to use "
-                 << "pruning options: " << Weight::Type();
+      FSTERROR() << "Disambiguate: Weight must have path property and be left "
+                 << "and right distributive to use pruning options: "
+                 << Weight::Type();
       error_ = true;
     }
   } else {

@@ -97,6 +97,8 @@ template <class Arc>
 void Push(MutableFst<Arc>* fst, ReweightType type = REWEIGHT_TO_INITIAL,
           float delta = kShortestDelta, bool remove_total_weight = false) {
   using Weight = typename Arc::Weight;
+  static_assert((Weight::Properties() & (kLeftSemiring | kRightSemiring)) != 0,
+                "Push: Weight must be left or right distributive.");
   std::vector<Weight> distance;
   const bool reverse = type == REWEIGHT_TO_INITIAL;
   ShortestDistance(*fst, &distance, reverse, delta);
@@ -125,6 +127,13 @@ void Push(const Fst<Arc>& ifst, MutableFst<Arc>* ofst, uint8_t ptype,
           float delta = kShortestDelta) {
   using Label = typename Arc::Label;
   using Weight = typename Arc::Weight;
+  static_assert(
+      (rtype == REWEIGHT_TO_INITIAL &&
+       (Weight::Properties() & kLeftSemiring) != 0) ||
+          (rtype == REWEIGHT_TO_FINAL &&
+           (Weight::Properties() & kRightSemiring) != 0),
+      "Push: Weight must be left distributive for REWEIGHT_TO_INITIAL and "
+      "right distributive for REWEIGHT_TO_FINAL.");
   if ((ptype & (kPushWeights | kPushLabels)) == kPushWeights) {
     *ofst = ifst;
     Push(ofst, rtype, delta, ptype & kPushRemoveTotalWeight);

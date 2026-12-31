@@ -131,9 +131,16 @@ using FstRmEpsilonArgs = std::pair<MutableFstClass*, const RmEpsilonOptions&>;
 
 template <class Arc>
 void RmEpsilon(FstRmEpsilonArgs* args) {
+  using Weight = typename Arc::Weight;
   MutableFst<Arc>* fst = std::get<0>(*args)->GetMutableFst<Arc>();
   const auto& opts = std::get<1>(*args);
-  internal::RmEpsilon(fst, opts);
+  if constexpr ((Weight::Properties() & kRightSemiring) != 0) {
+    internal::RmEpsilon(fst, opts);
+  } else {
+    FSTERROR() << "RmEpsilon: Weight needs to be right distributive: "
+               << Weight::Type();
+    fst->SetProperties(kError, kError);
+  }
 }
 
 void RmEpsilon(MutableFstClass* fst, const RmEpsilonOptions& opts);

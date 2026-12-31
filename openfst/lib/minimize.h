@@ -527,40 +527,54 @@ void Minimize(MutableFst<Arc>* fst, MutableFst<Arc>* sfst = nullptr,
     }
   }
   if ((props & kAcceptor) != kAcceptor) {  // Transducer.
-    VectorFst<GallicArc<Arc, GALLIC_LEFT>> gfst;
-    ArcMap(*fst, &gfst, ToGallicMapper<Arc, GALLIC_LEFT>());
-    fst->DeleteStates();
-    gfst.SetProperties(kAcceptor, kAcceptor);
-    Push(&gfst, REWEIGHT_TO_INITIAL, delta);
-    ArcMap(&gfst, QuantizeMapper<GallicArc<Arc, GALLIC_LEFT>>(delta));
-    EncodeMapper<GallicArc<Arc, GALLIC_LEFT>> encoder(kEncodeLabels |
-                                                      kEncodeWeights);
-    Encode(&gfst, &encoder);
-    internal::AcceptorMinimize(&gfst);
-    Decode(&gfst, encoder);
-    if (!sfst) {
-      FactorWeightFst<GallicArc<Arc, GALLIC_LEFT>,
-                      GallicFactor<typename Arc::Label, Weight, GALLIC_LEFT>>
-          fwfst(gfst);
-      std::unique_ptr<const SymbolTable> osyms(
-          fst->OutputSymbols() ? fst->OutputSymbols()->Copy() : nullptr);
-      ArcMap(fwfst, fst, FromGallicMapper<Arc, GALLIC_LEFT>());
-      fst->SetOutputSymbols(osyms.get());
+    if constexpr ((Weight::Properties() & kLeftSemiring) != 0) {
+      VectorFst<GallicArc<Arc, GALLIC_LEFT>> gfst;
+      ArcMap(*fst, &gfst, ToGallicMapper<Arc, GALLIC_LEFT>());
+      fst->DeleteStates();
+      gfst.SetProperties(kAcceptor, kAcceptor);
+      Push(&gfst, REWEIGHT_TO_INITIAL, delta);
+      ArcMap(&gfst, QuantizeMapper<GallicArc<Arc, GALLIC_LEFT>>(delta));
+      EncodeMapper<GallicArc<Arc, GALLIC_LEFT>> encoder(kEncodeLabels |
+                                                        kEncodeWeights);
+      Encode(&gfst, &encoder);
+      internal::AcceptorMinimize(&gfst);
+      Decode(&gfst, encoder);
+      if (!sfst) {
+        FactorWeightFst<GallicArc<Arc, GALLIC_LEFT>,
+                        GallicFactor<typename Arc::Label, Weight, GALLIC_LEFT>>
+            fwfst(gfst);
+        std::unique_ptr<const SymbolTable> osyms(
+            fst->OutputSymbols() ? fst->OutputSymbols()->Copy() : nullptr);
+        ArcMap(fwfst, fst, FromGallicMapper<Arc, GALLIC_LEFT>());
+        fst->SetOutputSymbols(osyms.get());
+      } else {
+        sfst->SetOutputSymbols(fst->OutputSymbols());
+        GallicToNewSymbolsMapper<Arc, GALLIC_LEFT> mapper(sfst);
+        ArcMap(gfst, fst, &mapper);
+        fst->SetOutputSymbols(sfst->InputSymbols());
+      }
     } else {
-      sfst->SetOutputSymbols(fst->OutputSymbols());
-      GallicToNewSymbolsMapper<Arc, GALLIC_LEFT> mapper(sfst);
-      ArcMap(gfst, fst, &mapper);
-      fst->SetOutputSymbols(sfst->InputSymbols());
+      FSTERROR() << "Minimize: Minimizing a transducer requires Weight to be "
+                 << "left distributive: " << Weight::Type();
+      fst->SetProperties(kError, kError);
+      return;
     }
   } else if ((props & kWeighted) == kWeighted) {  // Weighted acceptor.
-    Push(fst, REWEIGHT_TO_INITIAL, delta);
-    ArcMap(fst, QuantizeMapper<Arc>(delta));
-    // We encode labels even though this is already an acceptor because weight
-    // encoding gives us a transducer.
-    EncodeMapper<Arc> encoder(kEncodeLabels | kEncodeWeights);
-    Encode(fst, &encoder);
-    internal::AcceptorMinimize(fst);
-    Decode(fst, encoder);
+    if constexpr ((Weight::Properties() & kLeftSemiring) != 0) {
+      Push(fst, REWEIGHT_TO_INITIAL, delta);
+      ArcMap(fst, QuantizeMapper<Arc>(delta));
+      // We encode labels even though this is already an acceptor because weight
+      // encoding gives us a transducer.
+      EncodeMapper<Arc> encoder(kEncodeLabels | kEncodeWeights);
+      Encode(fst, &encoder);
+      internal::AcceptorMinimize(fst);
+      Decode(fst, encoder);
+    } else {
+      FSTERROR() << "Minimize: Minimizing a weighted acceptor requires Weight "
+                 << "to be left distributive: " << Weight::Type();
+      fst->SetProperties(kError, kError);
+      return;
+    }
   } else {  // Unweighted acceptor.
     internal::AcceptorMinimize(fst);
   }

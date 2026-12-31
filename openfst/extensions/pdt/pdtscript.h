@@ -36,8 +36,10 @@
 #include "openfst/extensions/pdt/shortest-path.h"
 #include "openfst/lib/fst.h"
 #include "openfst/lib/mutable-fst.h"
+#include "openfst/lib/properties.h"
 #include "openfst/lib/queue.h"
 #include "openfst/lib/util.h"
+#include "openfst/lib/weight.h"
 #include "openfst/script/fst-class.h"
 #include "openfst/script/script-impl.h"
 #include "openfst/script/shortest-path.h"
@@ -191,41 +193,49 @@ using PdtShortestPathArgs =
 
 template <class Arc>
 void ShortestPath(PdtShortestPathArgs* args) {
+  using Weight = typename Arc::Weight;
   const Fst<Arc>& fst = *(std::get<0>(*args).GetFst<Arc>());
   MutableFst<Arc>* ofst = std::get<2>(*args)->GetMutableFst<Arc>();
-  const PdtShortestPathOptions& opts = std::get<3>(*args);
-  // In case Arc::Label is not the same as FstClass::Label, we make a
-  // copy. Truncation may occur if FstClass::Label has more precision than
-  // Arc::Label.
-  std::vector<std::pair<typename Arc::Label, typename Arc::Label>> typed_parens(
-      std::get<1>(*args).size());
-  std::copy(std::get<1>(*args).begin(), std::get<1>(*args).end(),
-            typed_parens.begin());
-  switch (opts.queue_type) {
-    default:
-      FSTERROR() << "Unknown queue type: " << opts.queue_type;
-      [[fallthrough]];
-    case FIFO_QUEUE: {
-      using Queue = FifoQueue<typename Arc::StateId>;
-      fst::PdtShortestPathOptions<Arc, Queue> spopts(opts.keep_parentheses,
-                                                     opts.path_gc);
-      ShortestPath(fst, typed_parens, ofst, spopts);
-      return;
+  if constexpr ((Weight::Properties() & (kPath | kRightSemiring)) ==
+                (kPath | kRightSemiring)) {
+    const PdtShortestPathOptions& opts = std::get<3>(*args);
+    // In case Arc::Label is not the same as FstClass::Label, we make a
+    // copy. Truncation may occur if FstClass::Label has more precision than
+    // Arc::Label.
+    std::vector<std::pair<typename Arc::Label, typename Arc::Label>>
+        typed_parens(std::get<1>(*args).size());
+    std::copy(std::get<1>(*args).begin(), std::get<1>(*args).end(),
+              typed_parens.begin());
+    switch (opts.queue_type) {
+      default:
+        FSTERROR() << "Unknown queue type: " << opts.queue_type;
+        [[fallthrough]];
+      case FIFO_QUEUE: {
+        using Queue = FifoQueue<typename Arc::StateId>;
+        fst::PdtShortestPathOptions<Arc, Queue> spopts(opts.keep_parentheses,
+                                                       opts.path_gc);
+        ShortestPath(fst, typed_parens, ofst, spopts);
+        return;
+      }
+      case LIFO_QUEUE: {
+        using Queue = LifoQueue<typename Arc::StateId>;
+        fst::PdtShortestPathOptions<Arc, Queue> spopts(opts.keep_parentheses,
+                                                       opts.path_gc);
+        ShortestPath(fst, typed_parens, ofst, spopts);
+        return;
+      }
+      case STATE_ORDER_QUEUE: {
+        using Queue = StateOrderQueue<typename Arc::StateId>;
+        fst::PdtShortestPathOptions<Arc, Queue> spopts(opts.keep_parentheses,
+                                                       opts.path_gc);
+        ShortestPath(fst, typed_parens, ofst, spopts);
+        return;
+      }
     }
-    case LIFO_QUEUE: {
-      using Queue = LifoQueue<typename Arc::StateId>;
-      fst::PdtShortestPathOptions<Arc, Queue> spopts(opts.keep_parentheses,
-                                                     opts.path_gc);
-      ShortestPath(fst, typed_parens, ofst, spopts);
-      return;
-    }
-    case STATE_ORDER_QUEUE: {
-      using Queue = StateOrderQueue<typename Arc::StateId>;
-      fst::PdtShortestPathOptions<Arc, Queue> spopts(opts.keep_parentheses,
-                                                     opts.path_gc);
-      ShortestPath(fst, typed_parens, ofst, spopts);
-      return;
-    }
+  } else {
+    FSTERROR() << "PdtShortestPath: Weight needs to have the path property "
+               << "and be right distributive: " << Weight::Type();
+    ofst->SetProperties(kError, kError);
   }
 }
 

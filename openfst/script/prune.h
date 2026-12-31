@@ -22,6 +22,7 @@
 #include <tuple>
 #include <utility>
 
+#include "openfst/lib/arc.h"
 #include "openfst/lib/fst.h"
 #include "openfst/lib/mutable-fst.h"
 #include "openfst/lib/properties.h"
@@ -42,11 +43,14 @@ void Prune(FstPruneArgs1* args) {
   using Weight = typename Arc::Weight;
   const Fst<Arc>& ifst = *std::get<0>(*args).GetFst<Arc>();
   MutableFst<Arc>* ofst = std::get<1>(*args)->GetMutableFst<Arc>();
-  if constexpr (IsPath<Weight>::value) {
+  if constexpr (IsPath<Weight>::value &&
+                (Weight::Properties() & kSemiring) == kSemiring &&
+                (ReverseArc<Arc>::Weight::Properties() & kRightSemiring) != 0) {
     const auto weight_threshold = *std::get<2>(*args).GetWeight<Weight>();
     Prune(ifst, ofst, weight_threshold, std::get<3>(*args), std::get<4>(*args));
   } else {
-    FSTERROR() << "Prune: Weight must have path property: " << Weight::Type();
+    FSTERROR() << "Prune: Weight must have path property and be left and right "
+               << "distributive: " << Weight::Type();
     ofst->SetProperties(kError, kError);
   }
 }
@@ -58,11 +62,14 @@ template <class Arc>
 void Prune(FstPruneArgs2* args) {
   using Weight = typename Arc::Weight;
   MutableFst<Arc>* fst = std::get<0>(*args)->GetMutableFst<Arc>();
-  if constexpr (IsPath<Weight>::value) {
+  if constexpr (IsPath<Weight>::value &&
+                (Weight::Properties() & kSemiring) == kSemiring &&
+                (ReverseArc<Arc>::Weight::Properties() & kRightSemiring) != 0) {
     const auto weight_threshold = *std::get<1>(*args).GetWeight<Weight>();
     Prune(fst, weight_threshold, std::get<2>(*args), std::get<3>(*args));
   } else {
-    FSTERROR() << "Prune: Weight must have path property: " << Weight::Type();
+    FSTERROR() << "Prune: Weight must have path property and be left and right "
+               << "distributive: " << Weight::Type();
     fst->SetProperties(kError, kError);
   }
 }

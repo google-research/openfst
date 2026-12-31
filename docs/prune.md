@@ -3,12 +3,15 @@
 ## Description
 
 This operation deletes states and arcs in the input FST that do not belong to a
-successful path whose weight is no more (w.r.t the natural the natural semiring
-order) than the threshold *t* ⊗-times the weight of the shortest path in the
-input FST.
+successful path whose weight is no more (w.r.t. the natural semiring order) than
+the weight of the shortest path in the input FST ⊗-times the threshold *t* (or
+*t* ⊗-times the shortest path weight when `PruneOptions::threshold_initial` is
+`true`).
 
-Weights need to be commutative and have the path property. Both destructive and
-constructive implementations are available.
+Weights must have the [path property](weight_requirements.md) and be left and
+right distributive (commutativity is not required), and cycle weights must be
+bounded ($1 \oplus w = 1$). Both destructive and constructive implementations
+are available.
 
 ## Usage
 
