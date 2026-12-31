@@ -22,13 +22,16 @@
 #include <optional>
 #include <random>
 #include <tuple>
+#include <type_traits>
 #include <variant>
 
 #include "absl/random/bit_gen_ref.h"
 #include "absl/random/random.h"
+#include "openfst/lib/float-weight.h"
 #include "openfst/lib/fst.h"
 #include "openfst/lib/randequivalent.h"
 #include "openfst/lib/randgen.h"
+#include "openfst/lib/util.h"
 #include "openfst/lib/weight.h"
 #include "openfst/script/arg-packs.h"
 #include "openfst/script/fst-class.h"
@@ -73,19 +76,42 @@ void RandEquivalent(FstRandEquivalentArgs* args) {
       return;
     }
     case RandArcSelection::FAST_LOG_PROB: {
-      const FastLogProbArcSelector<Arc> selector;
-      const RandGenOptions<FastLogProbArcSelector<Arc>> ropts(selector,
-                                                              opts.max_length);
-      args->retval =
-          RandEquivalent(fst1, fst2, npath, ropts, bit_gen_ref, delta);
+      using Weight = typename Arc::Weight;
+      if constexpr (std::is_invocable_v<
+                        const WeightConvert<Weight, Log64Weight>&,
+                        const Weight&> &&
+                    std::is_invocable_v<
+                        const WeightConvert<Log64Weight, Weight>&,
+                        const Log64Weight&>) {
+        const FastLogProbArcSelector<Arc> selector;
+        const RandGenOptions<FastLogProbArcSelector<Arc>> ropts(
+            selector, opts.max_length);
+        args->retval =
+            RandEquivalent(fst1, fst2, npath, ropts, bit_gen_ref, delta);
+      } else {
+        FSTERROR() << "RandEquivalent: FastLogProbArcSelector requires "
+                      "WeightConvert between "
+                   << Weight::Type() << " and " << Log64Weight::Type();
+        args->retval = false;
+      }
       return;
     }
     case RandArcSelection::LOG_PROB: {
-      const LogProbArcSelector<Arc> selector;
-      const RandGenOptions<LogProbArcSelector<Arc>> ropts(selector,
-                                                          opts.max_length);
-      args->retval =
-          RandEquivalent(fst1, fst2, npath, ropts, bit_gen_ref, delta);
+      using Weight = typename Arc::Weight;
+      if constexpr (std::is_invocable_v<
+                        const WeightConvert<Weight, Log64Weight>&,
+                        const Weight&>) {
+        const LogProbArcSelector<Arc> selector;
+        const RandGenOptions<LogProbArcSelector<Arc>> ropts(selector,
+                                                            opts.max_length);
+        args->retval =
+            RandEquivalent(fst1, fst2, npath, ropts, bit_gen_ref, delta);
+      } else {
+        FSTERROR() << "RandEquivalent: LogProbArcSelector requires "
+                      "WeightConvert from "
+                   << Weight::Type() << " to " << Log64Weight::Type();
+        args->retval = false;
+      }
       return;
     }
   }
