@@ -36,6 +36,7 @@
 #include <memory>
 #include <ostream>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 #include "absl/base/no_destructor.h"
@@ -1162,12 +1163,20 @@ class CompactFstImpl
 
   void Expand(StateId s) {
     compactor_->SetState(s, &state_);
-    const size_t num_arcs = state_.NumArcs();
+    // Copy trivially copyable state locally so `PushArc` cannot alias `state_`
+    // and the compiler can hoist state fields and bounds checks out of the
+    // loop.
+    using State = typename Compactor::State;
+    std::conditional_t<std::is_trivially_copyable_v<State> &&
+                           std::is_copy_constructible_v<State>,
+                       const State, const State&>
+        state = state_;
+    const size_t num_arcs = state.NumArcs();
     for (size_t i = 0; i < num_arcs; ++i) {
-      PushArc(s, state_.GetArc(i, kArcValueFlags));
+      PushArc(s, state.GetArc(i, kArcValueFlags));
     }
     SetArcs(s);
-    if (!HasFinal(s)) SetFinal(s, state_.Final());
+    if (!HasFinal(s)) SetFinal(s, state.Final());
   }
 
   const Compactor* GetCompactor() const { return compactor_.get(); }
@@ -1505,6 +1514,11 @@ class ArcIterator<CompactFst<Arc, Compactor, CacheStore>> {
   }
 
  private:
+  friend size_t OpenFstInternalNumArcs(arc_iterator_internal::NumArcsTag,
+                                       const ArcIterator* aiter) {
+    return aiter->state_.NumArcs();
+  }
+
   State state_;
   size_t pos_;
   mutable Arc arc_;

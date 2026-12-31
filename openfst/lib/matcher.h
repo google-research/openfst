@@ -263,7 +263,9 @@ class SortedMatcher : public MatcherBase<typename F::Arc> {
     }
     aiter_.emplace(fst_, s);
     aiter_->SetFlags(kArcNoCache, kArcNoCache);
-    narcs_ = internal::NumArcs(fst_, s);
+    if (!arc_iterator_internal::TryNumArcs(*aiter_).has_value()) {
+      narcs_ = internal::NumArcs(fst_, s);
+    }
     loop_.nextstate = s;
   }
 
@@ -366,7 +368,7 @@ class SortedMatcher : public MatcherBase<typename F::Arc> {
 // one.
 template <class FST>
 inline bool SortedMatcher<FST>::BinarySearch() {
-  size_t size = narcs_;
+  size_t size = arc_iterator_internal::TryNumArcs(*aiter_).value_or(narcs_);
   if (size == 0) {
     return false;
   }
