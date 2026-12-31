@@ -31,7 +31,9 @@
 #include "absl/strings/string_view.h"
 #include "openfst/lib/arc.h"
 #include "openfst/lib/equal.h"
+#include "openfst/lib/float-weight.h"
 #include "openfst/lib/fst.h"
+#include "openfst/lib/product-weight.h"
 #include "openfst/lib/properties.h"
 #include "openfst/lib/prune.h"
 #include "openfst/lib/topsort.h"
@@ -238,6 +240,35 @@ TEST_F(ExpandTest, PdtExpandAndPruneUnbalancedParens) {
   ASSERT_TRUE(Verify(actual));
   EXPECT_FALSE(actual.Properties(kError, true));
   EXPECT_TRUE(Equal(expected, actual));
+}
+
+TEST_F(ExpandTest, PrunedExpandNonPathWeightSetsError) {
+  absl::SetFlag(&FLAGS_fst_error_fatal, false);
+
+  VectorFst<LogArc> pfst;
+  const auto s0 = pfst.AddState();
+  pfst.SetStart(s0);
+  pfst.SetFinal(s0, LogArc::Weight::One());
+
+  VectorFst<LogArc> ofst;
+  Expand(pfst, parens_, &ofst,
+         PdtExpandOptions<LogArc>(/*connect=*/true, /*keep_parentheses=*/false,
+                                  LogArc::Weight::One()));
+  EXPECT_EQ(ofst.Properties(kError, /*test=*/false), kError);
+
+  // Idempotent semiring without kPath must also report kError rather than
+  // instantiating PdtPrunedExpand.
+  using PairArc = ArcTpl<ProductWeight<TropicalWeight, TropicalWeight>>;
+  VectorFst<PairArc> pair_pfst;
+  const auto p0 = pair_pfst.AddState();
+  pair_pfst.SetStart(p0);
+  pair_pfst.SetFinal(p0, PairArc::Weight::One());
+
+  VectorFst<PairArc> pair_ofst;
+  Expand(pair_pfst, parens_, &pair_ofst,
+         PdtExpandOptions<PairArc>(/*connect=*/true, /*keep_parentheses=*/false,
+                                   PairArc::Weight::One()));
+  EXPECT_EQ(pair_ofst.Properties(kError, /*test=*/false), kError);
 }
 
 }  // namespace

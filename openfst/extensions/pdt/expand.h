@@ -343,7 +343,11 @@ class PdtPrunedExpand {
   using Label = typename Arc::Label;
   using StateId = typename Arc::StateId;
   using Weight = typename Arc::Weight;
-  static_assert(IsIdempotent<Weight>::value, "Weight must be idempotent.");
+  static_assert((Weight::Properties() &
+                 (kIdempotent | kPath | kRightSemiring)) ==
+                    (kIdempotent | kPath | kRightSemiring),
+                "Weight must be an idempotent, right-distributive path "
+                "semiring.");
 
   using StackId = StateId;
   using Stack = PdtStack<StackId, Label>;
@@ -953,12 +957,14 @@ void Expand(
   if (opts.weight_threshold == Arc::Weight::Zero()) {
     eopts.keep_parentheses = opts.keep_parentheses;
     *ofst = PdtExpandFst<Arc>(ifst, parens, eopts);
-  } else if constexpr (IsIdempotent<Weight>::value) {
+  } else if constexpr ((Weight::Properties() &
+                        (kIdempotent | kPath | kRightSemiring)) ==
+                       (kIdempotent | kPath | kRightSemiring)) {
     PdtPrunedExpand<Arc> pruned_expand(ifst, parens, opts.keep_parentheses);
     pruned_expand.Expand(ofst, opts.weight_threshold);
   } else {
-    FSTERROR() << "Expand: non-Zero weight_threshold with non-idempotent"
-               << " Weight " << Weight::Type();
+    FSTERROR() << "Expand: non-Zero weight_threshold requires an idempotent, "
+               << "right-distributive path semiring: " << Weight::Type();
     ofst->SetProperties(kError, kError);
   }
   if (opts.connect) Connect(ofst);
