@@ -335,6 +335,10 @@ class PdtShortestPath {
   using Label = typename Arc::Label;
   using StateId = typename Arc::StateId;
   using Weight = typename Arc::Weight;
+  static_assert((Weight::Properties() & (kPath | kRightSemiring)) ==
+                    (kPath | kRightSemiring),
+                "PdtShortestPath: Weight needs to have the path property and "
+                "be right distributive.");
 
   using SpData = internal::PdtShortestPathData<Arc>;
   using SearchState = typename SpData::SearchState;
@@ -352,17 +356,6 @@ class PdtShortestPath {
         sp_data_(opts.path_gc),
         nenqueued_(0),
         error_(false) {
-    // TODO: Make this a compile-time static_assert once:
-    // 1) All weight properties are made constexpr for all weight types.
-    // 2) We have a pleasant way to "deregister" this oepration for non-path
-    //    semirings so an informative error message is produced. The best
-    //    solution will probably involve some kind of SFINAE magic.
-    if ((Weight::Properties() & (kPath | kRightSemiring)) !=
-        (kPath | kRightSemiring)) {
-      FSTERROR() << "PdtShortestPath: Weight needs to have the path"
-                 << " property and be right distributive: " << Weight::Type();
-      error_ = true;
-    }
     for (size_t i = 0; i < parens.size(); ++i) {
       const auto& pair = parens[i];
       if (!paren_map_.emplace(pair.first, static_cast<Label>(i)).second ||
