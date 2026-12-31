@@ -28,6 +28,7 @@
 
 #include "openfst/compat/file_path.h"
 #include "gtest/gtest.h"
+#include "absl/flags/flag.h"
 #include "openfst/compat/seed_sequences.h"
 #include "absl/random/random.h"
 #include "openfst/compat/seed_sequences.h"
@@ -37,6 +38,7 @@
 #include "openfst/lib/fst.h"
 #include "openfst/lib/properties.h"
 #include "openfst/lib/test-properties.h"
+#include "openfst/lib/util.h"
 #include "openfst/lib/vector-fst.h"
 #include "openfst/lib/verify.h"
 
@@ -246,6 +248,37 @@ TEST(RandGenFstTest, UnweightedPropertiesConsistentWithComputed) {
             kILabelSorted | kOLabelSorted);
   EXPECT_TRUE(internal::CompatProperties(stored, computed));
   EXPECT_TRUE(Verify(rfst));
+}
+
+TEST(RandGenFstTest, WeightedNonConvertibleWeightSetsError) {
+  absl::SetFlag(&FLAGS_fst_error_fatal, false);
+
+  VectorFst<MinMaxArc> fst;
+  fst.AddStates(2);
+  fst.SetStart(0);
+  fst.SetFinal(1, MinMaxArc::Weight::One());
+  fst.AddArc(0, MinMaxArc(1, 1, MinMaxArc::Weight(2.0f), 1));
+
+  std::mt19937_64 bit_gen(1);
+  const UniformArcSelector<MinMaxArc> selector;
+
+  // Unweighted RandGen works without WeightConvert<Log64Weight, MinMaxWeight>.
+  VectorFst<MinMaxArc> unweighted;
+  RandGen(fst, &unweighted,
+          RandGenOptions<UniformArcSelector<MinMaxArc>>(
+              selector, /*max_length=*/std::numeric_limits<int32_t>::max(),
+              /*npath=*/1, /*weighted=*/false),
+          bit_gen);
+  EXPECT_EQ(unweighted.Properties(kError, /*test=*/false), 0);
+
+  // Weighted RandGen reports kError when Log64Weight -> Weight is unsupported.
+  VectorFst<MinMaxArc> weighted;
+  RandGen(fst, &weighted,
+          RandGenOptions<UniformArcSelector<MinMaxArc>>(
+              selector, /*max_length=*/std::numeric_limits<int32_t>::max(),
+              /*npath=*/1, /*weighted=*/true),
+          bit_gen);
+  EXPECT_EQ(weighted.Properties(kError, /*test=*/false), kError);
 }
 
 }  // namespace

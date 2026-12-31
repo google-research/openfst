@@ -1375,18 +1375,19 @@ TYPED_TEST_P(OptimizeTest, DeterminizeFSAEquivalent) {
       "DETERMINIZE_FSA_EQUIVALENT"));
   using Arc = TypeParam;
   using Weight = typename Arc::Weight;
-  for (int i = 0; i < absl::GetFlag(FLAGS_repeat); ++i) {
-    VectorFst<Arc> T;
-    CHECK_OK(this->MakeRandFst(bit_gen, &T));
-    uint64_t tprops = T.Properties(kFstProperties, true);
-    uint64_t wprops = Weight::Properties();
+  if constexpr ((Weight::Properties() & kSemiring) == kSemiring) {
+    for (int i = 0; i < absl::GetFlag(FLAGS_repeat); ++i) {
+      VectorFst<Arc> T;
+      CHECK_OK(this->MakeRandFst(bit_gen, &T));
+      uint64_t tprops = T.Properties(kFstProperties, true);
 
-    VectorFst<Arc> A(T);
-    Project(&A, ProjectType::INPUT);
-    if ((wprops & kSemiring) == kSemiring && tprops & kAcyclic) {
-      DeterminizeFst<Arc> D(A);
-      VLOG(1) << "Check determinized FSA is equivalent to its input.";
-      EXPECT_TRUE(this->Equiv(bit_gen, A, D));
+      VectorFst<Arc> A(T);
+      Project(&A, ProjectType::INPUT);
+      if (tprops & kAcyclic) {
+        DeterminizeFst<Arc> D(A);
+        VLOG(1) << "Check determinized FSA is equivalent to its input.";
+        EXPECT_TRUE(this->Equiv(bit_gen, A, D));
+      }
     }
   }
 }
@@ -1396,17 +1397,18 @@ TYPED_TEST_P(OptimizeTest, DeterminizeFSTEquivalent) {
       "DETERMINIZE_FST_EQUIVALENT"));
   using Arc = TypeParam;
   using Weight = typename Arc::Weight;
-  for (int i = 0; i < absl::GetFlag(FLAGS_repeat); ++i) {
-    VectorFst<Arc> T;
-    CHECK_OK(this->MakeRandFst(bit_gen, &T));
-    uint64_t tprops = T.Properties(kFstProperties, true);
-    uint64_t wprops = Weight::Properties();
-    if ((wprops & kSemiring) == kSemiring && tprops & kAcyclic) {
-      VLOG(1) << "Check determinized FST is equivalent to its input.";
-      DeterminizeFstOptions<Arc> opts;
-      opts.type = DETERMINIZE_NONFUNCTIONAL;
-      DeterminizeFst<Arc> DT(T, opts);
-      EXPECT_TRUE(this->Equiv(bit_gen, T, DT));
+  if constexpr ((Weight::Properties() & kSemiring) == kSemiring) {
+    for (int i = 0; i < absl::GetFlag(FLAGS_repeat); ++i) {
+      VectorFst<Arc> T;
+      CHECK_OK(this->MakeRandFst(bit_gen, &T));
+      uint64_t tprops = T.Properties(kFstProperties, true);
+      if (tprops & kAcyclic) {
+        VLOG(1) << "Check determinized FST is equivalent to its input.";
+        DeterminizeFstOptions<Arc> opts;
+        opts.type = DETERMINIZE_NONFUNCTIONAL;
+        DeterminizeFst<Arc> DT(T, opts);
+        EXPECT_TRUE(this->Equiv(bit_gen, T, DT));
+      }
     }
   }
 }
@@ -1416,16 +1418,16 @@ TYPED_TEST_P(OptimizeTest, PruningDeterminization) {
       "PRUNING_DETERMINIZATION"));
   using Arc = TypeParam;
   using Weight = typename Arc::Weight;
-  for (int i = 0; i < absl::GetFlag(FLAGS_repeat); ++i) {
-    VectorFst<Arc> T;
-    CHECK_OK(this->MakeRandFst(bit_gen, &T));
-    uint64_t tprops = T.Properties(kFstProperties, true);
-    uint64_t wprops = Weight::Properties();
+  if constexpr ((Weight::Properties() & (kSemiring | kPath | kCommutative)) ==
+                (kSemiring | kPath | kCommutative)) {
+    for (int i = 0; i < absl::GetFlag(FLAGS_repeat); ++i) {
+      VectorFst<Arc> T;
+      CHECK_OK(this->MakeRandFst(bit_gen, &T));
+      uint64_t tprops = T.Properties(kFstProperties, true);
 
-    VectorFst<Arc> A(T);
-    Project(&A, ProjectType::INPUT);
-    if ((wprops & kSemiring) == kSemiring && tprops & kAcyclic) {
-      if ((wprops & (kPath | kCommutative)) == (kPath | kCommutative)) {
+      VectorFst<Arc> A(T);
+      Project(&A, ProjectType::INPUT);
+      if (tprops & kAcyclic) {
         VLOG(1) << "Check pruning in determinization";
         VectorFst<Arc> P;
         const Weight threshold = this->generate_(bit_gen);
@@ -1445,13 +1447,13 @@ TYPED_TEST_P(OptimizeTest, DisambiguateMinDeterminization) {
   using Arc = TypeParam;
   using Weight = typename Arc::Weight;
   using Label = typename Arc::Label;
-  for (int i = 0; i < absl::GetFlag(FLAGS_repeat); ++i) {
-    VectorFst<Arc> T;
-    CHECK_OK(this->MakeRandFst(bit_gen, &T));
-    uint64_t tprops = T.Properties(kFstProperties, true);
-    uint64_t wprops = Weight::Properties();
-    if ((wprops & kSemiring) == kSemiring && tprops & kAcyclic) {
-      if ((wprops & kPath) == kPath) {
+  if constexpr ((Weight::Properties() & (kSemiring | kPath)) ==
+                (kSemiring | kPath)) {
+    for (int i = 0; i < absl::GetFlag(FLAGS_repeat); ++i) {
+      VectorFst<Arc> T;
+      CHECK_OK(this->MakeRandFst(bit_gen, &T));
+      uint64_t tprops = T.Properties(kFstProperties, true);
+      if (tprops & kAcyclic) {
         VLOG(1) << "Check min-determinization";
         // Ensures no input epsilons
         VectorFst<Arc> R(T);
@@ -1476,23 +1478,24 @@ TYPED_TEST_P(OptimizeTest, DeterminizeMinimize) {
       "DETERMINIZE_MINIMIZE"));
   using Arc = TypeParam;
   using Weight = typename Arc::Weight;
-  for (int i = 0; i < absl::GetFlag(FLAGS_repeat); ++i) {
-    VectorFst<Arc> T;
-    CHECK_OK(this->MakeRandFst(bit_gen, &T));
-    uint64_t tprops = T.Properties(kFstProperties, true);
-    uint64_t wprops = Weight::Properties();
+  if constexpr ((Weight::Properties() & kSemiring) == kSemiring) {
+    for (int i = 0; i < absl::GetFlag(FLAGS_repeat); ++i) {
+      VectorFst<Arc> T;
+      CHECK_OK(this->MakeRandFst(bit_gen, &T));
+      uint64_t tprops = T.Properties(kFstProperties, true);
 
-    VectorFst<Arc> A(T);
-    Project(&A, ProjectType::INPUT);
-    if ((wprops & kSemiring) == kSemiring && tprops & kAcyclic) {
-      DeterminizeFst<Arc> D(A);
-      VLOG(1) << "Check size(min(det(A))) <= size(det(A)) and min(det(A)) "
-                 "equiv det(A)";
-      VectorFst<Arc> M(D);
-      int n = M.NumStates();
-      Minimize(&M, static_cast<MutableFst<Arc>*>(nullptr), this->kDelta);
-      EXPECT_TRUE(this->Equiv(bit_gen, D, M));
-      EXPECT_LE(M.NumStates(), n);
+      VectorFst<Arc> A(T);
+      Project(&A, ProjectType::INPUT);
+      if (tprops & kAcyclic) {
+        DeterminizeFst<Arc> D(A);
+        VLOG(1) << "Check size(min(det(A))) <= size(det(A)) and min(det(A)) "
+                   "equiv det(A)";
+        VectorFst<Arc> M(D);
+        int n = M.NumStates();
+        Minimize(&M, static_cast<MutableFst<Arc>*>(nullptr), this->kDelta);
+        EXPECT_TRUE(this->Equiv(bit_gen, D, M));
+        EXPECT_LE(M.NumStates(), n);
+      }
     }
   }
 }
@@ -1502,38 +1505,39 @@ TYPED_TEST_P(OptimizeTest, DeterminizeRevuzBrozozowski) {
       "DETERMINIZE_REVUZ_BROZOZOWSKI"));
   using Arc = TypeParam;
   using Weight = typename Arc::Weight;
-  for (int i = 0; i < absl::GetFlag(FLAGS_repeat); ++i) {
-    VectorFst<Arc> T;
-    CHECK_OK(this->MakeRandFst(bit_gen, &T));
-    uint64_t tprops = T.Properties(kFstProperties, true);
-    uint64_t wprops = Weight::Properties();
+  if constexpr ((Weight::Properties() & kSemiring) == kSemiring) {
+    for (int i = 0; i < absl::GetFlag(FLAGS_repeat); ++i) {
+      VectorFst<Arc> T;
+      CHECK_OK(this->MakeRandFst(bit_gen, &T));
+      uint64_t tprops = T.Properties(kFstProperties, true);
 
-    VectorFst<Arc> A(T);
-    Project(&A, ProjectType::INPUT);
-    if ((wprops & kSemiring) == kSemiring && tprops & kAcyclic) {
-      DeterminizeFst<Arc> D(A);
-      VectorFst<Arc> M(D);
-      Minimize(&M, static_cast<MutableFst<Arc>*>(nullptr), this->kDelta);
-      int n = M.NumStates();
-      if (n && (wprops & kIdempotent) == kIdempotent &&
-          A.Properties(kNoEpsilons, true)) {
-        VLOG(1) << "Check that Revuz's algorithm leads to the same number of "
-                   "states as Brozozowski's algorithm";
+      VectorFst<Arc> A(T);
+      Project(&A, ProjectType::INPUT);
+      if (tprops & kAcyclic) {
+        DeterminizeFst<Arc> D(A);
+        VectorFst<Arc> M(D);
+        Minimize(&M, static_cast<MutableFst<Arc>*>(nullptr), this->kDelta);
+        int n = M.NumStates();
+        if (n && (Weight::Properties() & kIdempotent) == kIdempotent &&
+            A.Properties(kNoEpsilons, true)) {
+          VLOG(1) << "Check that Revuz's algorithm leads to the same number of "
+                     "states as Brozozowski's algorithm";
 
-        // Skip test if A is the empty machine or contains epsilons or
-        // if the semiring is not idempotent (to avoid floating point
-        // errors)
-        VectorFst<ReverseArc<Arc>> R;
-        Reverse(A, &R);
-        RmEpsilon(&R);
-        DeterminizeFst<ReverseArc<Arc>> DR(R);
-        VectorFst<Arc> RD;
-        Reverse(DR, &RD);
-        DeterminizeFst<Arc> DRD(RD);
-        {
-          VectorFst<Arc> M(DRD);
-          EXPECT_EQ(n + 1, M.NumStates());  // Accounts for the epsilon
-                                            // transition to the initial state
+          // Skip test if A is the empty machine or contains epsilons or
+          // if the semiring is not idempotent (to avoid floating point
+          // errors)
+          VectorFst<ReverseArc<Arc>> R;
+          Reverse(A, &R);
+          RmEpsilon(&R);
+          DeterminizeFst<ReverseArc<Arc>> DR(R);
+          VectorFst<Arc> RD;
+          Reverse(DR, &RD);
+          DeterminizeFst<Arc> DRD(RD);
+          {
+            VectorFst<Arc> M(DRD);
+            EXPECT_EQ(n + 1, M.NumStates());  // Accounts for the epsilon
+                                              // transition to the initial state
+          }
         }
       }
     }
@@ -1545,21 +1549,22 @@ TYPED_TEST_P(OptimizeTest, DisambiguateFSAEquivalent) {
       "DISAMBIGUATE_FSA_EQUIVALENT"));
   using Arc = TypeParam;
   using Weight = typename Arc::Weight;
-  for (int i = 0; i < absl::GetFlag(FLAGS_repeat); ++i) {
-    VectorFst<Arc> T;
-    CHECK_OK(this->MakeRandFst(bit_gen, &T));
-    uint64_t tprops = T.Properties(kFstProperties, true);
-    uint64_t wprops = Weight::Properties();
+  if constexpr ((Weight::Properties() & kSemiring) == kSemiring) {
+    for (int i = 0; i < absl::GetFlag(FLAGS_repeat); ++i) {
+      VectorFst<Arc> T;
+      CHECK_OK(this->MakeRandFst(bit_gen, &T));
+      uint64_t tprops = T.Properties(kFstProperties, true);
 
-    VectorFst<Arc> A(T);
-    Project(&A, ProjectType::INPUT);
-    if ((wprops & kSemiring) == kSemiring && tprops & kAcyclic) {
-      VectorFst<Arc> R(A), D;
-      VLOG(1) << "Check disambiguated FSA is equivalent to its input.";
-      RmEpsilon(&R);
+      VectorFst<Arc> A(T);
+      Project(&A, ProjectType::INPUT);
+      if (tprops & kAcyclic) {
+        VectorFst<Arc> R(A), D;
+        VLOG(1) << "Check disambiguated FSA is equivalent to its input.";
+        RmEpsilon(&R);
 
-      Disambiguate(R, &D);
-      EXPECT_TRUE(this->Equiv(bit_gen, R, D));
+        Disambiguate(R, &D);
+        EXPECT_TRUE(this->Equiv(bit_gen, R, D));
+      }
     }
   }
 }
@@ -1569,32 +1574,34 @@ TYPED_TEST_P(OptimizeTest, DisambiguateUnambiguous) {
       "DISAMBIGUATE_UNAMBIGUOUS"));
   using Arc = TypeParam;
   using Weight = typename Arc::Weight;
-  for (int i = 0; i < absl::GetFlag(FLAGS_repeat); ++i) {
-    VectorFst<Arc> T;
-    CHECK_OK(this->MakeRandFst(bit_gen, &T));
-    uint64_t tprops = T.Properties(kFstProperties, true);
-    uint64_t wprops = Weight::Properties();
+  if constexpr ((Weight::Properties() & kSemiring) == kSemiring) {
+    for (int i = 0; i < absl::GetFlag(FLAGS_repeat); ++i) {
+      VectorFst<Arc> T;
+      CHECK_OK(this->MakeRandFst(bit_gen, &T));
+      uint64_t tprops = T.Properties(kFstProperties, true);
 
-    VectorFst<Arc> A(T);
-    Project(&A, ProjectType::INPUT);
-    if ((wprops & kSemiring) == kSemiring && tprops & kAcyclic) {
-      VectorFst<Arc> R(A), D;
-      RmEpsilon(&R);
+      VectorFst<Arc> A(T);
+      Project(&A, ProjectType::INPUT);
+      if (tprops & kAcyclic) {
+        VectorFst<Arc> R(A), D;
+        RmEpsilon(&R);
 
-      Disambiguate(R, &D);
-      EXPECT_TRUE(this->Equiv(bit_gen, R, D));
-      VLOG(1) << "Check disambiguated FSA is unambiguous";
-      EXPECT_TRUE(this->Unambiguous(bit_gen, D));
+        Disambiguate(R, &D);
+        EXPECT_TRUE(this->Equiv(bit_gen, R, D));
+        VLOG(1) << "Check disambiguated FSA is unambiguous";
+        EXPECT_TRUE(this->Unambiguous(bit_gen, D));
 
-      if ((wprops & (kPath | kCommutative)) == (kPath | kCommutative)) {
-        VLOG(1) << "Check pruning in disambiguation";
-        VectorFst<Arc> P;
-        const Weight threshold = this->generate_(bit_gen);
-        DisambiguateOptions<Arc> opts;
-        opts.weight_threshold = threshold;
-        Disambiguate(R, &P, opts);
-        EXPECT_TRUE(this->Unambiguous(bit_gen, P));
-        EXPECT_TRUE(this->PruneEquiv(A, P, threshold));
+        if constexpr ((Weight::Properties() & (kPath | kCommutative)) ==
+                      (kPath | kCommutative)) {
+          VLOG(1) << "Check pruning in disambiguation";
+          VectorFst<Arc> P;
+          const Weight threshold = this->generate_(bit_gen);
+          DisambiguateOptions<Arc> opts;
+          opts.weight_threshold = threshold;
+          Disambiguate(R, &P, opts);
+          EXPECT_TRUE(this->Unambiguous(bit_gen, P));
+          EXPECT_TRUE(this->PruneEquiv(A, P, threshold));
+        }
       }
     }
   }
@@ -1630,13 +1637,13 @@ TYPED_TEST_P(OptimizeTest, PushRightSemiring) {
       "PUSH_RIGHT_SEMIRING"));
   using Arc = TypeParam;
   using Weight = typename Arc::Weight;
-  for (int i = 0; i < absl::GetFlag(FLAGS_repeat); ++i) {
-    VectorFst<Arc> T;
-    CHECK_OK(this->MakeRandFst(bit_gen, &T));
-    uint64_t tprops = T.Properties(kFstProperties, true);
-    uint64_t wprops = Weight::Properties();
-    if ((wprops & kIdempotent) || (tprops & kAcyclic)) {
-      if (wprops & kRightSemiring) {
+  if constexpr ((Weight::Properties() & kRightSemiring) != 0) {
+    for (int i = 0; i < absl::GetFlag(FLAGS_repeat); ++i) {
+      VectorFst<Arc> T;
+      CHECK_OK(this->MakeRandFst(bit_gen, &T));
+      uint64_t tprops = T.Properties(kFstProperties, true);
+      uint64_t wprops = Weight::Properties();
+      if ((wprops & kIdempotent) || (tprops & kAcyclic)) {
         VLOG(1) << "Check pushed FST is equivalent to input FST.";
         // Pushing towards the final state.
         VectorFst<Arc> P1;
@@ -1660,13 +1667,13 @@ TYPED_TEST_P(OptimizeTest, PushLeftSemiring) {
       "PUSH_LEFT_SEMIRING"));
   using Arc = TypeParam;
   using Weight = typename Arc::Weight;
-  for (int i = 0; i < absl::GetFlag(FLAGS_repeat); ++i) {
-    VectorFst<Arc> T;
-    CHECK_OK(this->MakeRandFst(bit_gen, &T));
-    uint64_t tprops = T.Properties(kFstProperties, true);
-    uint64_t wprops = Weight::Properties();
-    if ((wprops & kIdempotent) || (tprops & kAcyclic)) {
-      if (wprops & kLeftSemiring) {
+  if constexpr ((Weight::Properties() & kLeftSemiring) != 0) {
+    for (int i = 0; i < absl::GetFlag(FLAGS_repeat); ++i) {
+      VectorFst<Arc> T;
+      CHECK_OK(this->MakeRandFst(bit_gen, &T));
+      uint64_t tprops = T.Properties(kFstProperties, true);
+      uint64_t wprops = Weight::Properties();
+      if ((wprops & kIdempotent) || (tprops & kAcyclic)) {
         VLOG(1) << "Check pushed FST is equivalent to input FST.";
         // Pushing towards the initial state.
         VectorFst<Arc> P1;
