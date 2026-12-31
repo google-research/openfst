@@ -21,14 +21,19 @@
 #include <cstdint>
 #include <memory>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 
 #include "absl/base/nullability.h"
 #include "openfst/lib/arc-map.h"
 #include "openfst/lib/arc.h"
+#include "openfst/lib/float-weight.h"
 #include "openfst/lib/fst.h"
+#include "openfst/lib/properties.h"
 #include "openfst/lib/state-map.h"
+#include "openfst/lib/util.h"
 #include "openfst/lib/vector-fst.h"
+#include "openfst/lib/weight.h"
 #include "openfst/script/arg-packs.h"
 #include "openfst/script/fst-class.h"
 #include "openfst/script/weight-class.h"
@@ -148,18 +153,47 @@ void Map(FstMapArgs* args) {
       return;
     }
     case MapType::TO_LOG: {
-      auto ofst = ArcMap(ifst, WeightConvertMapper<Arc, LogArc>());
-      args->retval = std::make_unique<VectorFstClass>(std::move(ofst));
+      if constexpr (std::is_invocable_v<const WeightConvert<Weight, LogWeight>&,
+                                        const Weight&>) {
+        auto ofst = ArcMap(ifst, WeightConvertMapper<Arc, LogArc>());
+        args->retval = std::make_unique<VectorFstClass>(std::move(ofst));
+      } else {
+        FSTERROR() << "WeightConvert: Can't convert weight from "
+                   << Weight::Type() << " to " << LogWeight::Type();
+        auto ofst = std::make_unique<VectorFst<LogArc>>();
+        ofst->SetProperties(kError, kError);
+        args->retval = std::make_unique<VectorFstClass>(std::move(ofst));
+      }
       return;
     }
     case MapType::TO_LOG64: {
-      auto ofst = ArcMap(ifst, WeightConvertMapper<Arc, Log64Arc>());
-      args->retval = std::make_unique<VectorFstClass>(std::move(ofst));
+      if constexpr (std::is_invocable_v<
+                        const WeightConvert<Weight, Log64Weight>&,
+                        const Weight&>) {
+        auto ofst = ArcMap(ifst, WeightConvertMapper<Arc, Log64Arc>());
+        args->retval = std::make_unique<VectorFstClass>(std::move(ofst));
+      } else {
+        FSTERROR() << "WeightConvert: Can't convert weight from "
+                   << Weight::Type() << " to " << Log64Weight::Type();
+        auto ofst = std::make_unique<VectorFst<Log64Arc>>();
+        ofst->SetProperties(kError, kError);
+        args->retval = std::make_unique<VectorFstClass>(std::move(ofst));
+      }
       return;
     }
     case MapType::TO_STD: {
-      auto ofst = ArcMap(ifst, WeightConvertMapper<Arc, StdArc>());
-      args->retval = std::make_unique<VectorFstClass>(std::move(ofst));
+      if constexpr (std::is_invocable_v<
+                        const WeightConvert<Weight, TropicalWeight>&,
+                        const Weight&>) {
+        auto ofst = ArcMap(ifst, WeightConvertMapper<Arc, StdArc>());
+        args->retval = std::make_unique<VectorFstClass>(std::move(ofst));
+      } else {
+        FSTERROR() << "WeightConvert: Can't convert weight from "
+                   << Weight::Type() << " to " << TropicalWeight::Type();
+        auto ofst = std::make_unique<VectorFst<StdArc>>();
+        ofst->SetProperties(kError, kError);
+        args->retval = std::make_unique<VectorFstClass>(std::move(ofst));
+      }
       return;
     }
   }
