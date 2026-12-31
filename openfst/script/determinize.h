@@ -24,6 +24,9 @@
 #include "openfst/lib/determinize.h"
 #include "openfst/lib/fst.h"
 #include "openfst/lib/mutable-fst.h"
+#include "openfst/lib/properties.h"
+#include "openfst/lib/util.h"
+#include "openfst/lib/weight.h"
 #include "openfst/script/fst-class.h"
 #include "openfst/script/weight-class.h"
 
@@ -59,13 +62,19 @@ void Determinize(FstDeterminizeArgs* args) {
   using Weight = typename Arc::Weight;
   const Fst<Arc>& ifst = *std::get<0>(*args).GetFst<Arc>();
   MutableFst<Arc>* ofst = std::get<1>(*args)->GetMutableFst<Arc>();
-  const auto& opts = std::get<2>(*args);
-  const auto weight_threshold = *opts.weight_threshold.GetWeight<Weight>();
-  const fst::DeterminizeOptions<Arc> detargs(
-      opts.delta, weight_threshold, opts.state_threshold,
-      opts.subsequential_label, opts.det_type,
-      opts.increment_subsequential_label);
-  Determinize(ifst, ofst, detargs);
+  if constexpr ((Weight::Properties() & kLeftSemiring) != 0) {
+    const auto& opts = std::get<2>(*args);
+    const auto weight_threshold = *opts.weight_threshold.GetWeight<Weight>();
+    const fst::DeterminizeOptions<Arc> detargs(
+        opts.delta, weight_threshold, opts.state_threshold,
+        opts.subsequential_label, opts.det_type,
+        opts.increment_subsequential_label);
+    Determinize(ifst, ofst, detargs);
+  } else {
+    FSTERROR() << "DeterminizeFst: Weight must be left distributive: "
+               << Weight::Type();
+    ofst->SetProperties(kError, kError);
+  }
 }
 
 void Determinize(const FstClass& ifst, MutableFstClass* ofst,

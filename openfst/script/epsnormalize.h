@@ -23,6 +23,9 @@
 #include "openfst/lib/epsnormalize.h"
 #include "openfst/lib/fst.h"
 #include "openfst/lib/mutable-fst.h"
+#include "openfst/lib/properties.h"
+#include "openfst/lib/util.h"
+#include "openfst/lib/weight.h"
 #include "openfst/script/fst-class.h"
 
 namespace fst {
@@ -33,9 +36,16 @@ using FstEpsNormalizeArgs =
 
 template <class Arc>
 void EpsNormalize(FstEpsNormalizeArgs* args) {
+  using Weight = typename Arc::Weight;
   const Fst<Arc>& ifst = *std::get<0>(*args).GetFst<Arc>();
   MutableFst<Arc>* ofst = std::get<1>(*args)->GetMutableFst<Arc>();
-  EpsNormalize(ifst, ofst, std::get<2>(*args));
+  if constexpr ((Weight::Properties() & kRightSemiring) != 0) {
+    EpsNormalize(ifst, ofst, std::get<2>(*args));
+  } else {
+    FSTERROR() << "EpsNormalize: Weight needs to be right distributive: "
+               << Weight::Type();
+    ofst->SetProperties(kError, kError);
+  }
 }
 
 void EpsNormalize(const FstClass& ifst, MutableFstClass* ofst,

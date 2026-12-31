@@ -32,6 +32,7 @@
 #include "openfst/lib/string-weight.h"
 #include "openfst/lib/symbol-table.h"
 #include "openfst/lib/vector-fst.h"
+#include "openfst/lib/weight.h"
 
 namespace fst {
 
@@ -58,6 +59,8 @@ void EpsNormalize(const Fst<Arc>& ifst, MutableFst<Arc>* ofst,
 template <class Arc, GallicType G>
 void EpsNormalize(const Fst<Arc>& ifst, MutableFst<Arc>* ofst,
                   EpsNormalizeType type) {
+  static_assert((GallicArc<Arc, G>::Weight::Properties() & kRightSemiring) != 0,
+                "EpsNormalize: Weight needs to be right distributive.");
   VectorFst<GallicArc<Arc, G>> gfst;
   std::unique_ptr<const SymbolTable> symbols;
   if (type == EPS_NORM_INPUT) {

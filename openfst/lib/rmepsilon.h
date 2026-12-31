@@ -89,6 +89,9 @@ class RmEpsilonState {
   using StateId = typename Arc::StateId;
   using Weight = typename Arc::Weight;
 
+  static_assert((Weight::Properties() & kRightSemiring) != 0,
+                "RmEpsilon: Weight needs to be right distributive.");
+
   RmEpsilonState(const Fst<Arc>& fst, std::vector<Weight>* distance,
                  const RmEpsilonOptions<Arc, Queue>& opts)
       : fst_(fst),
