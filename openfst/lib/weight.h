@@ -242,7 +242,8 @@ struct WeightConvert<W, W> {
   constexpr W operator()(W weight) const { return weight; }
 };
 
-// General random weight generator: raises error.
+// General random weight generator: deleted so missing specializations fail at
+// compile time.
 //
 // The standard interface is roughly:
 //
@@ -260,10 +261,8 @@ struct WeightConvert<W, W> {
 // string-based weights), etc. with sensible defaults
 template <class W>
 struct WeightGenerate {
-  W operator()() const {
-    FSTERROR() << "WeightGenerate: No random generator for " << W::Type();
-    return W::NoWeight();
-  }
+  WeightGenerate() = delete;
+  W operator()() const = delete;
 };
 
 namespace internal {
