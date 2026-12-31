@@ -24,6 +24,7 @@
 #include <memory>
 #include <random>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "openfst/compat/file_path.h"
@@ -145,6 +146,11 @@ TEST_F(ReachableTest, ReachStateTest) {
     StateReachable<Arc> state_reachable(fst);
     TestReachableState(bit_gen, fst, i, &state_reachable);
   }
+}
+
+TEST(StateReachableTest, NotCopyable) {
+  static_assert(!std::is_copy_constructible_v<StateReachable<Arc>>);
+  static_assert(!std::is_copy_assignable_v<StateReachable<Arc>>);
 }
 
 }  // namespace

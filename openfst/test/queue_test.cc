@@ -19,6 +19,7 @@
 
 #include "openfst/lib/queue.h"
 
+#include <type_traits>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -399,6 +400,27 @@ TEST(QueueTester, AutoQueueWeightedAcyclicTest) {
   EXPECT_EQ(queue.Head(), 0);
   queue.Dequeue();
   EXPECT_TRUE(queue.Empty());
+}
+
+TEST(QueueTester, ErrorLessNotConstructibleOrInvocable) {
+  static_assert(
+      !std::is_default_constructible_v<internal::ErrorLess<LogWeight>>);
+  static_assert(!std::is_invocable_v<internal::ErrorLess<LogWeight>,
+                                     const LogWeight&, const LogWeight&>);
+
+  // AutoQueue on a cyclic non-path FST uses ErrorLess as a null Less type
+  // without constructing or invoking it.
+  VectorFst<LogArc> fst;
+  fst.AddStates(2);
+  fst.SetStart(0);
+  fst.SetFinal(1, LogArc::Weight::One());
+  fst.AddArc(0, LogArc(1, 1, LogArc::Weight(1.0), 1));
+  fst.AddArc(1, LogArc(1, 1, LogArc::Weight(1.0), 0));
+
+  std::vector<LogArc::Weight> distance;
+  AutoQueue<int> queue(fst, &distance, AnyArcFilter<LogArc>());
+  queue.Enqueue(0);
+  EXPECT_EQ(queue.Head(), 0);
 }
 
 }  // namespace

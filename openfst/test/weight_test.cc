@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <limits>
 #include <sstream>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -1156,6 +1157,31 @@ TEST(UnionWeightTest, NonMemberConstructionAndOperations) {
     round_trip.Read(strm);
     EXPECT_FALSE(round_trip.Member());
   }
+}
+
+TEST(WeightConvertTest, UnspecializedPrimaryTemplateIsDeleted) {
+  struct UnspecializedWeight {};
+  static_assert(
+      !std::is_invocable_v<const WeightConvert<UnspecializedWeight, LogWeight>&,
+                           const UnspecializedWeight&>);
+  static_assert(
+      !std::is_invocable_v<const WeightConvert<TropicalWeight, MinMaxWeight>&,
+                           const TropicalWeight&>);
+  static_assert(
+      std::is_invocable_v<const WeightConvert<TropicalWeight, LogWeight>&,
+                          const TropicalWeight&>);
+  static_assert(std::is_invocable_v<
+                const WeightConvert<UnspecializedWeight, UnspecializedWeight>&,
+                const UnspecializedWeight&>);
+}
+
+TEST(WeightGenerateTest, UnspecializedPrimaryTemplateIsDeleted) {
+  struct UnspecializedWeight {};
+  static_assert(
+      !std::is_default_constructible_v<WeightGenerate<UnspecializedWeight>>);
+  static_assert(!std::is_invocable_v<WeightGenerate<UnspecializedWeight>>);
+  static_assert(
+      std::is_invocable_v<WeightGenerate<TropicalWeight>, absl::BitGenRef>);
 }
 
 }  // namespace
