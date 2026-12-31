@@ -170,11 +170,9 @@ cdef extern from "openfst/lib/fstlib.h" namespace "fst" nogil:
     EPS_NORM_INPUT
     EPS_NORM_OUTPUT
 
-  # TODO: Don't do this hack if Cython gets proper enum class
-  # support: https://github.com/cython/cython/issues/1603
-  ctypedef enum ProjectType:
-    PROJECT_INPUT "fst::ProjectType::INPUT"
-    PROJECT_OUTPUT "fst::ProjectType::OUTPUT"
+  cdef enum class ProjectType:
+    INPUT
+    OUTPUT
 
   enum QueueType:
     TRIVIAL_QUEUE
@@ -296,12 +294,10 @@ cdef extern from "openfst/lib/fstlib.h" namespace "fst" nogil:
 
   SymbolTable *FstReadSymbols(const string &, bool)
 
-  # TODO: Don't do this hack if Cython gets proper enum class
-  # support: https://github.com/cython/cython/issues/1603.
-  ctypedef enum TokenType:
-    SYMBOL "fst::TokenType::SYMBOL"
-    BYTE "fst::TokenType::BYTE"
-    UTF8 "fst::TokenType::UTF8"
+  cdef enum class TokenType(uint8_t):
+    SYMBOL
+    BYTE
+    UTF8
 
 
 cdef extern from "openfst/script/fstscript.h" namespace "fst::script" \
@@ -540,19 +536,15 @@ ctypedef pair[int64_t, int64_t] LabelPair
 cdef extern from "openfst/script/fstscript.h" namespace "fst::script" \
     nogil:
 
-  # TODO: Don't do this hack if Cython gets proper enum class
-  # support: https://github.com/cython/cython/issues/1603
-  ctypedef enum ArcFilterType:
-    ANY_ARC_FILTER "fst::script::ArcFilterType::ANY"
-    EPSILON_ARC_FILTER "fst::script::ArcFilterType::EPSILON"
-    INPUT_EPSILON_ARC_FILTER "fst::script::ArcFilterType::INPUT_EPSILON"
-    OUTPUT_EPSILON_ARC_FILTER "fst::script::ArcFilterType::OUTPUT_EPSILON"
+  cdef enum class ArcFilterType(uint8_t):
+    ANY
+    EPSILON
+    INPUT_EPSILON
+    OUTPUT_EPSILON
 
-  # TODO: Don't do this hack if Cython gets proper enum class
-  # support: https://github.com/cython/cython/issues/1603
-  ctypedef enum ArcSortType:
-    ILABEL_SORT "fst::script::ArcSortType::ILABEL"
-    OLABEL_SORT "fst::script::ArcSortType::OLABEL"
+  cdef enum class ArcSortType(uint8_t):
+    ILABEL
+    OLABEL
 
   cdef void ArcSort(MutableFstClass *, ArcSortType)
 
@@ -648,22 +640,20 @@ cdef extern from "openfst/script/fstscript.h" namespace "fst::script" \
 
   cdef bool Isomorphic(const FstClass &, const FstClass &, float)
 
-  # TODO: Don't do this hack if Cython gets proper enum class
-  # support: https://github.com/cython/cython/issues/1603
-  ctypedef enum MapType:
-    ARC_SUM_MAPPER "fst::script::MapType::ARC_SUM"
-    IDENTITY_MAPPER "fst::script::MapType::IDENTITY"
-    INPUT_EPSILON_MAPPER "fst::script::MapType::INPUT_EPSILON"
-    INVERT_MAPPER "fst::script::MapType::INVERT"
-    OUTPUT_EPSILON_MAPPER "fst::script::MapType::OUTPUT_EPSILON"
-    PLUS_MAPPER "fst::script::MapType::PLUS"
-    QUANTIZE_MAPPER "fst::script::MapType::QUANTIZE"
-    RMWEIGHT_MAPPER "fst::script::MapType::RMWEIGHT"
-    SUPERFINAL_MAPPER "fst::script::MapType::SUPERFINAL"
-    TIMES_MAPPER "fst::script::MapType::TIMES"
-    TO_LOG_MAPPER "fst::script::MapType::TO_LOG"
-    TO_LOG64_MAPPER "fst::script::MapType::TO_LOG64"
-    TO_STD_MAPPER "fst::script::MapType::TO_STD"
+  cdef enum class MapType(uint8_t):
+    ARC_SUM
+    IDENTITY
+    INPUT_EPSILON
+    INVERT
+    OUTPUT_EPSILON
+    PLUS
+    QUANTIZE
+    RMWEIGHT
+    SUPERFINAL
+    TIMES
+    TO_LOG
+    TO_LOG64
+    TO_STD
 
   cdef unique_ptr[FstClass] Map(const FstClass &,
                                 MapType,
@@ -701,13 +691,10 @@ cdef extern from "openfst/script/fstscript.h" namespace "fst::script" \
 
   cdef void Push(MutableFstClass *, ReweightType, float, bool)
 
-  # TODO: Don't do this hack if Cython gets proper enum class
-  # support: https://github.com/cython/cython/issues/1603
-  ctypedef enum RandArcSelection:
-    UNIFORM_ARC_SELECTOR "fst::script::RandArcSelection::UNIFORM"
-    LOG_PROB_ARC_SELECTOR "fst::script::RandArcSelection::LOG_PROB"
-    FAST_LOG_PROB_ARC_SELECTOR \
-        "fst::script::RandArcSelection::FAST_LOG_PROB"
+  cdef enum class RandArcSelection(uint8_t):
+    UNIFORM
+    LOG_PROB
+    FAST_LOG_PROB
 
   cdef bool RandEquivalent(const FstClass &,
                            const FstClass &,
@@ -817,13 +804,11 @@ cdef extern from "openfst/script/getters.h" namespace "fst::script" nogil:
 
 cdef extern from "openfst/extensions/far/far.h" namespace "fst" nogil:
 
-  # TODO: Don't do this hack if Cython gets proper enum class
-  # support: https://github.com/cython/cython/issues/1603
-  ctypedef enum FarType:
-    FAR_DEFAULT "fst::FarType::DEFAULT"
-    FAR_STTABLE "fst::FarType::STTABLE"
-    FAR_STLIST "fst::FarType::STLIST"
-    FAR_FST "fst::FarType::FST"
+  cdef enum class FarType:
+    DEFAULT
+    STTABLE
+    STLIST
+    FST
 
 cdef extern from "openfst/extensions/far/getters.h" \
     namespace "fst" nogil:

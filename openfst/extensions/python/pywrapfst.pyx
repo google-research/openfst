@@ -3815,7 +3815,7 @@ cdef Fst _map(Fst ifst,
   if not fst.GetMapType(tostring(map_type), addr(_map_type)):
     raise FstArgError(f"Unknown map type: {map_type!r}")
   cdef fst.WeightClass _weight
-  if _map_type == fst.MapType.TIMES_MAPPER:
+  if _map_type == fst.MapType.TIMES:
       _weight = _get_WeightClass_or_one(ifst.weight_type(), weight)
   else:
       _weight = _get_WeightClass_or_zero(ifst.weight_type(), weight)
@@ -4532,7 +4532,7 @@ cdef void _shortestdistance(Fst ifst,
   else:
     _opts.reset(
         new fst.ShortestDistanceOptions(_get_queue_type(tostring(queue_type)),
-                                        fst.ArcFilterType.ANY_ARC_FILTER,
+                                        fst.ArcFilterType.ANY,
                                         nstate,
                                         delta))
     with nogil:
